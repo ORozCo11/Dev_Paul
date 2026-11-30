@@ -3,6 +3,9 @@ import ReactDOM from 'react-dom/client'
 import './index.css'
 import App from './App.jsx'
 import { AuthProvider } from './context/AuthContext'
+import { installNumberInputGuard } from './utils/numberInputGuard'
+
+installNumberInputGuard();
 
 let theme = 'light';
 try { if (localStorage.getItem('theme') === 'dark') theme = 'dark'; } catch { /* Use the default when storage is unavailable. */ }

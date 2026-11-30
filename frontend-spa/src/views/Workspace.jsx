@@ -895,12 +895,20 @@ function Workspace() {
   const [archiveEnd, setArchiveEnd] = useState('');
   const [archiveStatusFilter, setArchiveStatusFilter] = useState('');
   const [showDeletedArchives, setShowDeletedArchives] = useState(false);
+  // Tickets the user hid from their own list live in the Archives too, so they can always be found and restored.
+  const [showHiddenTickets, setShowHiddenTickets] = useState(false);
+  const [hiddenTickets, setHiddenTickets] = useState([]);
+  const [hiddenTicketsVersion, setHiddenTicketsVersion] = useState(0);
+  useEffect(() => {
+    if (activeModule !== 'ticketArchives' || !showHiddenTickets) return undefined;
+    let cancelled = false;
+    api.get('/tickets').then((response) => { if (!cancelled) setHiddenTickets((Array.isArray(response.data) ? response.data : (response.data?.data ?? [])).filter((ticket) => ticket.hidden_from_list)); }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [activeModule, showHiddenTickets, hiddenTicketsVersion]);
 
   // Condition Monitoring Filters
   const [condFilterStartDate, setCondFilterStartDate] = useState('');
   const [condFilterEndDate, setCondFilterEndDate] = useState('');
-  // Draft for the condition filter bar — applied only on "Filter" click.
-  const [condDraft, setCondDraft] = useState({ category: [], status: [], capacity: [], checkedBy: [], start: '', end: '' });
   const [prefilledTicketData, setPrefilledTicketData] = useState(null);
   // A form page that finishes by switching module wants its success notice to
   // survive the module-change reset below.
@@ -1137,7 +1145,6 @@ function Workspace() {
      setFilterDateEnd('');
      setCondFilterStartDate('');
      setCondFilterEndDate('');
-     setCondDraft({ category: [], status: [], capacity: [], checkedBy: [], start: '', end: '' });
      setArchiveDraft({ start: '', end: '', status: '', quick: '' });
      setArchiveStart('');
      setArchiveEnd('');
@@ -1740,7 +1747,7 @@ function Workspace() {
     setConfirmDialog({
       title: 'Start this service early?',
       message: `${target.maintenance_type} on ${target.vehicle?.vehicle_name ?? 'this vehicle'} is scheduled for ${formatDate(target.scheduled_date)}. Start it now and record the work?`,
-      confirmLabel: 'Start and Record Work',
+      confirmLabel: 'Start Now',
       variant: 'primary',
       onConfirm: () => openScheduleWork(target),
     });
@@ -1991,7 +1998,8 @@ function Workspace() {
         filterStatus.includes('ReadyToRespond') ? row.readiness_state === 'ready' : row.readiness_state !== 'ready'
       ));
     } else if (activeModule === 'vehicles' && filterStatus.length) {
-      result = result.filter((row) => filterStatus.includes(vehicleConditionLabel(row)));
+      // The dashboard cards also ask for availability (Available / Under Maintenance), which is not a condition.
+      result = result.filter((row) => filterStatus.some((key) => (['Available', 'Under Maintenance'].includes(key) ? row.status === key : key === vehicleConditionLabel(row))));
     } else if (filterStatus.length && activeModule === 'users') {
       result = result.filter((row) => filterStatus.includes(row.role));
     } else if (filterStatus.length && activeModule === 'locations') {
@@ -2567,7 +2575,7 @@ function Workspace() {
   );
   const maintenanceStatusColumnChooser = useColumnChooser('vms_maintenance_status_columns_s2', maintenanceStatusColumnDefsWithNote, ['id', 'plate']);
 
-  const scheduleColumnDefs = (() => scheduleColumns((row) => navigate(`${roleRoutes[user.role]}/schedules/${row.schedule_id}/edit`), deleteRecord, user, (row) => navigate(`${roleRoutes[user.role]}/maintenance/${row.resulting_maintenance_id}`), restoreRecord, setReassignScheduleTarget, openTicketProfile, approveSchedule, setDeclineScheduleTarget, recordScheduleWork, (row) => navigate(`${roleRoutes[user.role]}/schedules/${row.schedule_id}`), stopScheduleRepeat))();
+  const scheduleColumnDefs = (() => scheduleColumns((row) => navigate(`${roleRoutes[user.role]}/schedules/${row.schedule_id}/edit`), deleteRecord, user, (row) => navigate(`${roleRoutes[user.role]}/maintenance/${row.resulting_maintenance_id}`), restoreRecord, setReassignScheduleTarget, openTicketProfile, approveSchedule, setDeclineScheduleTarget, recordScheduleWork, (row) => navigate(`${roleRoutes[user.role]}/schedules/${row.schedule_id}`)))();
   const scheduleColumnChooser = useColumnChooser('vms_schedule_columns_s2', scheduleColumnDefs, ['id', 'plate', 'time', 'repeat', 'location']);
 
   const historyColumnsWithNote = [
@@ -2810,7 +2818,7 @@ function Workspace() {
                     : VEHICLE_SUBPAGE_VIEWS[key] ? (breadcrumbModule === 'vehicles' && vehicleView === VEHICLE_SUBPAGE_VIEWS[key])
                       : key === navModule;
                 // A folded page carries the total of its sub-pages; once open, each shows its own.
-                const badgeCount = badgeCountFor(key) + (isParent && !open ? kids.reduce((sum, child) => sum + badgeCountFor(child), 0) : 0);
+                const badgeCount = badgeCountFor(key) + (isParent && !open ? (key === 'vehicles' ? badgeCountFor('vehiclesNotReady') : kids.reduce((sum, child) => sum + badgeCountFor(child), 0)) : 0);
                 return (
                   <button
                     className={`${isActive ? 'active' : ''}${parent ? ' module-nav-sub' : ''}`}
@@ -3088,11 +3096,6 @@ function Workspace() {
             />
           ) : ticketProfileId ? (
             <TicketProfilePage key={ticketProfileId}
-              onRecordConditionCheck={canDo(user, 'condition.create') ? (vehicleId) => {
-                clearDraftState(`draft:form:${roleRoutes[user.role]}/conditions/new`);
-                setPrefilledConditionVehicleId(vehicleId);
-                navigate(`${roleRoutes[user.role]}/conditions/new`);
-              } : undefined}
               ticketId={ticketProfileId}
               user={user}
               userId={user.id}
@@ -3128,6 +3131,13 @@ function Workspace() {
             />
             </>
           ) : (isNewSchedulePage || editScheduleId) ? (
+            <>
+            {editScheduleId && scheduleInitialValues?.recurrence_months && ['Pending Approval', 'Scheduled'].includes(scheduleInitialValues.status) && canDo(user, 'schedule.stop_repeat') && (
+              <div className="schedule-repeat-bar">
+                <span>This service repeats <strong>{repeatLabel(scheduleInitialValues)}</strong>.</span>
+                <button type="button" className="sch-action is-warning" onClick={() => stopScheduleRepeat(scheduleInitialValues)}><Icon name="ban" size={14} /> Stop repeating</button>
+              </div>
+            )}
             <FormPage
               description="Planned inspections and preventive maintenance (such as oil changes), listed by date. Add a schedule to plan one; the assigned mechanic marks it done."
               onBack={() => { setPrefilledScheduleData(null); returnToModule('schedules'); }}
@@ -3142,6 +3152,7 @@ function Workspace() {
               hideLocationMap
               onDirty={() => setHasUnsavedChanges(true)}
             />
+            </>
           ) : viewIssueId ? (
             <>
               <IssueViewPage key={viewIssueId}
@@ -3600,13 +3611,13 @@ function Workspace() {
         <>
           <ModulePanel description="Where each vehicle is kept right now. Update it when a vehicle moves."
             tabBar={vehicleTabBar || undefined}
-            statCards={locationsTab === 'map' ? (
+            statCards={(
               <dl className="location-map-summary" aria-label="Vehicle location summary">
                 <div><dt>Total vehicles</dt><dd>{(lookups.vehicles ?? []).length}</dd><span>In the selected area</span></div>
                 <div><dt>Total hubs</dt><dd>{locationMapSummary.hubs ?? '—'}</dd><span>Visible locations on the map</span></div>
                 <div className="location-map-summary-unassigned"><dt>Vehicles without a hub</dt><dd>{locationMapSummary.unassigned ?? '—'}</dd><span>No matching hub assigned</span></div>
               </dl>
-            ) : null}
+            )}
           >
             <div className="locations-tab-bar">
               <button
@@ -3726,8 +3737,8 @@ function Workspace() {
                 <MultiSelectDropdown
                   placeholder="All Conditions"
                   options={['Good', 'Needs Repair', 'Not Checked']}
-                  selected={condDraft.status}
-                  onChange={(vals) => setCondDraft((d) => ({ ...d, status: vals }))}
+                  selected={filterStatus}
+                  onChange={setFilterStatus}
                 />
               </div>
 
@@ -3735,8 +3746,8 @@ function Workspace() {
               <div className="filter-date-group">
                 <span>From Date</span>
                 <DateFilterInput
-                  value={condDraft.start || '2026-01-01'}
-                  onChange={(val) => setCondDraft((d) => ({ ...d, start: val }))}
+                  value={condFilterStartDate || '2026-01-01'}
+                  onChange={setCondFilterStartDate}
                 />
               </div>
 
@@ -3744,34 +3755,11 @@ function Workspace() {
               <div className="filter-date-group">
                 <span>To Date</span>
                 <DateFilterInput
-                  value={condDraft.end || '2026-12-31'}
-                  onChange={(val) => setCondDraft((d) => ({ ...d, end: val }))}
+                  value={condFilterEndDate || '2026-12-31'}
+                  onChange={setCondFilterEndDate}
                 />
               </div>
 
-              {/* Apply Filter */}
-              <button
-                type="button"
-                className="filter-apply-btn"
-                disabled={
-                  sameSelection(condDraft.category, filterCategory)
-                  && sameSelection(condDraft.status, filterStatus)
-                  && sameSelection(condDraft.capacity, filterCapacity)
-                  && sameSelection(condDraft.checkedBy, filterCheckedBy)
-                  && condDraft.start === condFilterStartDate
-                  && condDraft.end === condFilterEndDate
-                }
-                onClick={() => {
-                  setFilterCategory(condDraft.category);
-                  setFilterStatus(condDraft.status);
-                  setFilterCapacity(condDraft.capacity);
-                  setFilterCheckedBy(condDraft.checkedBy);
-                  setCondFilterStartDate(condDraft.start);
-                  setCondFilterEndDate(condDraft.end);
-                }}
-              >
-                Filter
-              </button>
             </div>
           }
         >
@@ -4018,8 +4006,8 @@ function Workspace() {
         return <><MaintenanceScheduleDetailPage
           row={schedule}
           currentUser={user}
-          onBack={() => returnToModule('schedules')}
           onViewVehicle={openVehicleProfile}
+          onRecordWork={recordScheduleWork}
           onEdit={(row) => navigate(`${roleRoutes[user.role]}/schedules/${row.schedule_id}/edit`)}
           onDelete={(row) => deleteRecord(`/maintenance-schedules/${row.schedule_id}`, 'Schedule cancelled.', `Cancel the ${row.maintenance_type} schedule for ${row.vehicle?.vehicle_name ?? 'this vehicle'}? It can be restored later if needed.`)}
           onRestore={(row) => restoreRecord(`/maintenance-schedules/${row.schedule_id}/restore`, 'Schedule restored for Admin approval.', 'Restore this schedule for Admin approval?')}
@@ -4279,7 +4267,7 @@ function Workspace() {
           ticketLookups={ticketLookups}
           notifications={notifications}
           onViewTicket={openTicketProfile}
-          onChangeVisibility={(ticket, hidden) => ticketAction(`/tickets/${ticket.ticket_id}/list-visibility`, { hidden }, hidden ? 'Ticket hidden from your list. Repair tracking remains active.' : 'Ticket restored to your list.')}
+          onChangeVisibility={(ticket, hidden) => ticketAction(`/tickets/${ticket.ticket_id}/list-visibility`, { hidden }, hidden ? 'Ticket hidden from your list. Find it under Archives › Hidden from my list; repair tracking continues.' : 'Ticket restored to your list.')}
           onViewIssue={(id) => navigate(`${roleRoutes[user.role]}/issues/${id}`)}
           onCreateNew={canDo(user, 'ticket.create') ? () => navigate(`${roleRoutes[user.role]}/tickets/new`) : undefined}
           onViewArchives={canDo(user, 'ticket.view_archives') ? () => setActiveModule('ticketArchives') : undefined}
@@ -4369,10 +4357,6 @@ function Workspace() {
         }
       };
 
-      const isDraftDifferent =
-        archiveDraft.start !== archiveStart ||
-        archiveDraft.end !== archiveEnd ||
-        archiveDraft.status !== archiveStatusFilter;
 
       return (
         <ModulePanel
@@ -4385,7 +4369,7 @@ function Workspace() {
                 <span>Category</span>
                 <MultiSelectDropdown
                   placeholder="All Categories"
-                  options={(lookups.categories ?? []).map((c) => ({ value: String(c.category_id), label: c.category_name }))}
+                  options={categoryFilterOptions(lookups.categories, lookups.vehicles)}
                   selected={filterCategory}
                   onChange={setFilterCategory}
                 />
@@ -4444,14 +4428,14 @@ function Workspace() {
                 <span>From Date</span>
                 <DateFilterInput
                   value={archiveDraft.start || '2026-01-01'}
-                  onChange={(val) => setArchiveDraft((d) => ({ ...d, start: val, quick: '' }))}
+                  onChange={(val) => { setArchiveDraft((d) => ({ ...d, start: val, quick: '' })); setArchiveStart(val); }}
                 />
               </div>
               <div className="filter-date-group">
                 <span>To Date</span>
                 <DateFilterInput
                   value={archiveDraft.end || '2026-12-31'}
-                  onChange={(val) => setArchiveDraft((d) => ({ ...d, end: val, quick: '' }))}
+                  onChange={(val) => { setArchiveDraft((d) => ({ ...d, end: val, quick: '' })); setArchiveEnd(val); }}
                 />
               </div>
 
@@ -4462,7 +4446,7 @@ function Workspace() {
                   <SearchableSelect
                     className="filter-select"
                     value={archiveDraft.status}
-                    onChange={(e) => setArchiveDraft((d) => ({ ...d, status: e.target.value }))}
+                    onChange={(e) => { setArchiveDraft((d) => ({ ...d, status: e.target.value })); setArchiveStatusFilter(e.target.value); }}
                   >
                     <option value="">All Statuses</option>
                     {archiveFinalStatuses.map((s) => (
@@ -4472,19 +4456,6 @@ function Workspace() {
                 </div>
               )}
 
-              {/* Apply — only shown when draft differs from applied */}
-              <button
-                type="button"
-                className="filter-apply-btn"
-                disabled={!isDraftDifferent}
-                onClick={() => {
-                  setArchiveStart(archiveDraft.start);
-                  setArchiveEnd(archiveDraft.end);
-                  setArchiveStatusFilter(archiveDraft.status);
-                }}
-              >
-                Apply
-              </button>
 
               {/* Active range summary pill */}
               {(archiveStart || archiveEnd) && (
@@ -4501,15 +4472,13 @@ function Workspace() {
         >
           <div className="panel-header-bar">
             <h3>
-              <button type="button" className="ghost-button" style={{ marginRight: 10 }} onClick={() => setActiveModule('tickets')}>
-                <Icon name="arrowLeft" size={14} /> Tickets
-              </button>
-              {showDeletedArchives ? 'Deleted Tickets' : 'Archived Tickets'} <span className="count-badge">{visibleRows.length}</span>
-              {visibleRows.length !== allArchiveRows.length && (
+              {showHiddenTickets ? 'Hidden Tickets' : showDeletedArchives ? 'Deleted Tickets' : 'Archived Tickets'} <span className="count-badge">{showHiddenTickets ? hiddenTickets.length : visibleRows.length}</span>
+              {!showHiddenTickets && visibleRows.length !== allArchiveRows.length && (
                 <span style={{ fontWeight: 400, fontSize: '0.8rem', marginLeft: 6 }}>of {allArchiveRows.length} total</span>
               )}
             </h3>
-            <label className="archive-deleted-toggle"><input type="checkbox" checked={showDeletedArchives} onChange={(e) => setShowDeletedArchives(e.target.checked)} />Deleted Tickets</label>
+            <label className="archive-deleted-toggle"><input type="checkbox" checked={showDeletedArchives} disabled={showHiddenTickets} onChange={(e) => setShowDeletedArchives(e.target.checked)} />Deleted Tickets</label>
+            <label className="archive-deleted-toggle"><input type="checkbox" checked={showHiddenTickets} onChange={(e) => setShowHiddenTickets(e.target.checked)} />Hidden from my list</label>
             <LocalSearchInput value={searchQuery} onChange={setSearchQuery} placeholder="Search archives..." columnChooser={archiveColumnChooser} />
           </div>
 
@@ -4520,12 +4489,21 @@ function Workspace() {
             </p>
           )}
 
+          {showHiddenTickets ? (
+            <PaginatedTable
+              columns={ticketTableColumns(openTicketProfile, async (ticket, hidden) => { if (await ticketAction(`/tickets/${ticket.ticket_id}/list-visibility`, { hidden }, 'Ticket restored to your list.')) setHiddenTicketsVersion((n) => n + 1); })}
+              emptyMessage="No hidden tickets. A ticket you hide from your list shows up here."
+              rows={hiddenTickets}
+              onRowClick={openTicketProfile}
+            />
+          ) : (
           <PaginatedTable
             columns={archiveColumnChooser.visibleColumns}
             onReorderColumn={archiveColumnChooser.reorderColumn}
             emptyMessage={showDeletedArchives ? "No deleted tickets." : "No archived tickets yet — completed tickets are stored here automatically."}
             rows={visibleRows}
           />
+          )}
         </ModulePanel>
       );
     }
@@ -4760,11 +4738,10 @@ function SalvageViewPage({ user, notify, search }) {
     try { await fn(); notify?.({ type: 'success', text: okText }); setRemoving(null); reload(); } catch (err) { notify?.({ type: 'error', text: describeError(err, failText) }); setRemoving(null); } finally { setBusy(false); }
   };
 
-  const backButton = <button type="button" className="ghost-button schedule-detail-back" onClick={() => go('module=salvage')}><Icon name="arrowLeft" size={15} /> Salvage Inventory</button>;
-  if (error) return <ModulePanel>{backButton}<p className="notice danger" role="alert">{error}</p></ModulePanel>;
+  if (error) return <ModulePanel><p className="notice danger" role="alert">{error}</p></ModulePanel>;
   if (!data) return <ModulePanel><p className="muted" role="status">Loading…</p></ModulePanel>;
   const { vehicle, parts } = data;
-  if (!vehicle) return <ModulePanel>{backButton}<p className="empty-state">This vehicle is not in the salvage inventory. It may have been recommissioned.</p></ModulePanel>;
+  if (!vehicle) return <ModulePanel><p className="empty-state">This vehicle is not in the salvage inventory. It may have been recommissioned.</p></ModulePanel>;
 
   const used = vehicle.units_listed - vehicle.units_in_stock;
   const cards = [
@@ -4865,10 +4842,10 @@ function DecommissionDetailPage({ user, notify, search }) {
     try { await fn(); notify?.({ type: 'success', text: okText }); setPanel(null); setDeclineReason(''); reload(); } catch (err) { notify?.({ type: 'error', text: describeError(err, failText) }); } finally { setBusy(false); }
   };
 
-  if (error) return <ModulePanel><button type="button" className="ghost-button schedule-detail-back" onClick={back}><Icon name="arrowLeft" size={15} /> Salvage Inventory</button><p className="notice danger" role="alert">{error}</p></ModulePanel>;
+  if (error) return <ModulePanel><p className="notice danger" role="alert">{error}</p></ModulePanel>;
   if (!data) return <ModulePanel><p className="muted" role="status">Loading…</p></ModulePanel>;
   const { row, parts } = data;
-  if (!row) return <ModulePanel><button type="button" className="ghost-button schedule-detail-back" onClick={back}><Icon name="arrowLeft" size={15} /> Salvage Inventory</button><p className="empty-state">This request no longer exists. It may have been withdrawn.</p></ModulePanel>;
+  if (!row) return <ModulePanel><p className="empty-state">This request no longer exists. It may have been withdrawn.</p></ModulePanel>;
 
   const approved = row.state === 'Approved';
   const steps = [
@@ -4988,7 +4965,7 @@ function DecommissionProposeForm({ busy, onCancel, onSubmit }) {
       <p className="muted" style={{ fontSize: '0.85rem' }}>The Admin decides. The vehicle stays in service until they approve. A vehicle with an open ticket cannot be recommended.</p>
       {error && <div className="notice danger" role="alert">{error}</div>}
       <label className="dp-field"><span>Vehicle<b className="req"> *</b></span>
-        <select value={vehicleId} onChange={(e) => { setVehicleId(e.target.value); setSure(false); }}><option value="">{vehicles === null ? 'Loading…' : 'Choose a vehicle'}</option>{(vehicles ?? []).map((v) => <option key={v.vehicle_id} value={v.vehicle_id}>{v.vehicle_name} ({v.plate_number})</option>)}</select></label>
+        <SearchableSelect value={vehicleId} onChange={(e) => { setVehicleId(e.target.value); setSure(false); }}><option value="">{vehicles === null ? 'Loading…' : 'Choose a vehicle'}</option>{(vehicles ?? []).map((v) => <option key={v.vehicle_id} value={v.vehicle_id}>{v.vehicle_name} ({v.plate_number})</option>)}</SearchableSelect></label>
       {goodCondition && (
         <div className="notice warning" role="alert">
           <strong>This vehicle is in Good condition.</strong> Retire it only if it is too old, replaced, sold or not worth keeping. Say which in the reason.
@@ -5046,10 +5023,10 @@ function SalvageLogPage({ user, notify, search }) {
               {!vehicleId ? (
                 <div className="slg-pick">
                   <label className="lr-label" htmlFor="slg-vehicle">Which vehicle are you taking parts from? <abbr className="required-asterisk" title="required">*</abbr></label>
-                  <select id="slg-vehicle" value={pickedVehicle} onChange={(e) => setPickedVehicle(e.target.value)}>
+                  <SearchableSelect id="slg-vehicle" value={pickedVehicle} onChange={(e) => setPickedVehicle(e.target.value)}>
                     <option value="">Choose a decommissioned vehicle</option>
                     {waiting.map((row) => <option key={row.vehicle_id} value={row.vehicle_id}>{row.vehicle_name} ({row.plate_number})</option>)}
-                  </select>
+                  </SearchableSelect>
                   {!waiting.length && <p className="muted">No decommissioned vehicle is waiting for a parts list.</p>}
                 </div>
               ) : (
@@ -5159,7 +5136,7 @@ function SalvagePartForm({ mode, part, vehicleId, vehicles, existing, onClose, o
           <span className="slg-vehicle-icon"><Icon name="vehicle" size={20} /></span>
           <div><small>Taking parts from</small><strong>{vehicleName}</strong>{plate && <span className="muted"> · {plate}</span>}</div>
         </div>
-      ) : field('vehicle_id', 'Taking parts from', <select value={v.vehicle_id} onChange={(e) => set('vehicle_id', e.target.value)}><option value="">Choose a vehicle</option>{vehicles.map((vehicle) => <option key={vehicle.vehicle_id} value={vehicle.vehicle_id}>{vehicle.vehicle_name} ({vehicle.plate_number})</option>)}</select>, true)}
+      ) : field('vehicle_id', 'Taking parts from', <SearchableSelect value={v.vehicle_id} onChange={(e) => set('vehicle_id', e.target.value)}><option value="">Choose a vehicle</option>{vehicles.map((vehicle) => <option key={vehicle.vehicle_id} value={vehicle.vehicle_id}>{vehicle.vehicle_name} ({vehicle.plate_number})</option>)}</SearchableSelect>, true)}
 
       <div className="slg-row">
         {field('part_name', 'Part name', <input type="text" autoFocus maxLength={255} value={v.part_name} onChange={(e) => set('part_name', e.target.value)} placeholder="e.g. Alternator" />, true)}
@@ -5184,8 +5161,8 @@ function SalvagePartForm({ mode, part, vehicleId, vehicles, existing, onClose, o
 
       <div className="slg-actions">
         <button type="button" className="ghost-button" onClick={onClose} disabled={saving}>{added ? 'Done' : 'Cancel'}</button>
-        {mode === 'add' && <button type="button" className="ghost-button" disabled={saving} onClick={() => save(true)}>Save and add another</button>}
-        <button type="submit" className="primary-button" disabled={saving}>{saving ? 'Saving…' : (mode === 'edit' ? 'Save changes' : 'Save')}</button>
+        {mode === 'add' && <button type="button" className="ghost-button" disabled={saving || duplicate} onClick={() => save(true)}>Save and add another</button>}
+        <button type="submit" className="primary-button" disabled={saving || duplicate}>{saving ? 'Saving…' : (mode === 'edit' ? 'Save changes' : 'Save')}</button>
       </div>
     </form>
   );
@@ -6089,9 +6066,9 @@ function SmartFormFields({ fields, initialValues, onCancel, cancelLabel = 'Cance
           className={[['file', 'multi-file'].includes(field.type) ? 'cabinet-field' : null, field.compactFile ? 'file-inline' : null, fieldHasValue ? 'has-value' : null, fieldErrors[field.name] ? 'has-error' : null].filter(Boolean).join(' ') || undefined}
           style={field.fullWidth ? { gridColumn: '1 / -1' } : undefined}
         >
-          <span style={field.action ? { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 } : undefined}>
+          <span style={field.action && field.type !== 'select' ? { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 } : undefined}>
             <span>{field.label}{field.required ? <span className="required-asterisk"> *</span> : null}</span>
-            {field.action && (
+            {field.action && field.type !== 'select' && (
               <button
                 type="button"
                 className="link-button"
@@ -6137,6 +6114,7 @@ function SmartFormFields({ fields, initialValues, onCancel, cancelLabel = 'Cance
               onChange={handleChange}
               required={field.required}
               value={values[field.name] ?? ''}
+              footerAction={field.action}
             >
               {/* Blank rather than "Select" — at rest the floating label
                   sits centered over the field like a placeholder, so a
@@ -8272,6 +8250,13 @@ function ModuleStatCards({ totalLabel = 'Total', total, cards: allCards, counts,
   );
 }
 
+// Vehicle-type choices for a filter dropdown, each showing how many vehicles of that type are in the fleet.
+function categoryFilterOptions(categories = [], vehicles = []) {
+  const counts = {};
+  (vehicles ?? []).forEach((vehicle) => { if (!['Inactive', 'Decommissioned'].includes(vehicle.status)) counts[String(vehicle.category_id)] = (counts[String(vehicle.category_id)] ?? 0) + 1; });
+  return (categories ?? []).map((category) => ({ value: String(category.category_id), label: `${category.category_name} (${counts[String(category.category_id)] ?? 0})` }));
+}
+
 // One word for how a vehicle is doing, everywhere: Good or Needs Repair. A vehicle that left the fleet shows that instead.
 function vehicleConditionLabel(row) {
   return ['Inactive', 'Decommissioned'].includes(row.status) ? row.status : (row.condition ?? 'Good');
@@ -8375,7 +8360,7 @@ function vehicleColumns(user, onEdit, deleteRecord, restoreRecord, filterStatus,
       columns.push({
         key: 'action', label: 'Action', locked: true, className: 'cell-center',
         render: (row) => (row.condition === 'Needs Repair' && !row.open_ticket_id && !row.missing_parts?.length
-          ? <button className="readiness-text-btn is-blocked is-repair" type="button" onClick={(e) => { e.stopPropagation(); extra.onProposeRepair(row); }}>Propose repair</button>
+          ? <button className="icon-btn btn-propose-action" type="button" title="Propose repair" aria-label={`Propose repair for ${row.vehicle_name}`} onClick={(e) => { e.stopPropagation(); extra.onProposeRepair(row); }}><Icon name="wrench" size={14} /></button>
           : null),
       });
     }
@@ -8410,7 +8395,7 @@ function vehicleColumns(user, onEdit, deleteRecord, restoreRecord, filterStatus,
           }
           return (
             <div className="row-actions">
-              <button className={row.can_confirm_readiness === false ? `readiness-text-btn is-blocked ${row.open_ticket_id ? 'is-ticket' : (row.missing_parts?.length ? 'is-part' : 'is-repair')}` : 'icon-btn readiness-icon-btn'} onClick={() => onReadinessCheck(row)} type="button" title={row.readiness_block_reason || 'Record Readiness Check'} aria-label="Record Readiness Check">{row.can_confirm_readiness === false ? (row.open_ticket_id ? 'Ongoing ticket' : (row.missing_parts?.length ? 'Missing part' : 'Needs repair')) : <Icon name="checkCircle" size={16} />}</button>
+              <button className={row.can_confirm_readiness === false ? 'icon-btn readiness-blocked-icon' : 'icon-btn readiness-icon-btn'} onClick={() => onReadinessCheck(row)} type="button" title={row.can_confirm_readiness === false ? `${row.open_ticket_id ? 'Ongoing ticket' : (row.missing_parts?.length ? 'Missing part' : 'Needs repair')}${row.readiness_block_reason ? ` — ${row.readiness_block_reason}` : ''}` : 'Record Readiness Check'} aria-label={row.can_confirm_readiness === false ? 'Cannot check yet' : 'Record Readiness Check'}><Icon name={row.can_confirm_readiness === false ? (row.open_ticket_id ? 'ticket' : (row.missing_parts?.length ? 'tools' : 'wrench')) : 'checkCircle'} size={16} /></button>
             </div>
           );
         },
@@ -8424,14 +8409,6 @@ function vehicleColumns(user, onEdit, deleteRecord, restoreRecord, filterStatus,
       className: 'cell-center',
       render: (row) => (
         <div className="row-actions">
-          {/* Jumps straight to whatever ticket is keeping this vehicle
-              unavailable — no need to go hunt for it in Maintenance Tickets.
-              A same-size invisible spacer holds this slot when absent, so
-              Edit/Delete always land in the same column across rows instead
-              of shifting depending on whether a row has this button. */}
-          {row.open_ticket_id && onViewTicket ? (
-            <button className="btn-view-action icon-btn" onClick={() => onViewTicket({ ticket_id: row.open_ticket_id })} type="button" title={`View Ticket #${row.open_ticket_number ?? row.open_ticket_id}`} aria-label={`View Ticket #${row.open_ticket_number ?? row.open_ticket_id}`}><Icon name="ticket" size={14} /></button>
-          ) : null}
           {(row.status === 'Inactive' || row.status === 'Decommissioned') ? (
             canRestoreVehicle && (
               <button className="btn-edit-action icon-btn" onClick={() => restoreRecord(`/vehicles/${row.vehicle_id}/restore`, row.status === 'Decommissioned' ? 'Vehicle recommissioned.' : 'Vehicle restored.')} type="button" title={row.status === 'Decommissioned' ? 'Recommission' : 'Restore'} aria-label="Restore"><Icon name="undo" size={14} /></button>
@@ -8638,87 +8615,16 @@ function timeAgo(value) {
 // Closed/Cancelled) instead of ISSUE_STAT_CARDS.
 function TicketFilterPanel({
   statusOptions = [],
-  filterCategory,
-  setFilterCategory,
-  filterCapacity,
-  setFilterCapacity,
-  filterVehicle,
-  setFilterVehicle,
-  filterMechanic,
-  setFilterMechanic,
-  filterCustodian,
-  setFilterCustodian,
   filterStatus,
   setFilterStatus,
-  filterPriority,
-  setFilterPriority,
-  filterDateStart,
-  setFilterDateStart,
-  filterDateEnd,
-  setFilterDateEnd,
 }) {
   const statuses = [...new Set([...TICKET_STAT_CARDS.map((card) => card.key), 'For Verification', ...statusOptions])];
-  const toggleStatus = (status) => setDraft((current) => {
-    const selected = current.status.length ? current.status.filter((value) => value !== '__none__') : statuses;
+  const toggleStatus = (status) => {
+    const current = (filterStatus ?? []);
+    const selected = current.length ? current.filter((value) => value !== '__none__') : statuses;
     const next = selected.includes(status) ? selected.filter((value) => value !== status) : [...selected, status];
-    return { ...current, status: next.length === statuses.length ? [] : next.length ? next : ['__none__'] };
-  });
-
-  // Same default window every time the applied filter is unset — both on
-  // first mount AND after "Clear Filters" resets filterDateStart/End back
-  // to '' — instead of only seeding it once and then collapsing to a blank
-  // "dd/mm/yyyy" the moment this effect's first resync runs.
-  const [draft, setDraft] = useState({
-    category: filterCategory ?? [],
-    capacity: filterCapacity ?? [],
-    vehicle: filterVehicle ?? [],
-    mechanic: filterMechanic ?? [],
-    custodian: filterCustodian ?? [],
-    status: filterStatus ?? [],
-    priority: filterPriority ?? [],
-    dateStart: filterDateStart || '2026-01-01',
-    dateEnd: filterDateEnd || '2026-12-31',
-  });
-
-  const ticketFilterKey = JSON.stringify([filterCategory, filterCapacity, filterVehicle, filterMechanic, filterCustodian, filterStatus, filterPriority, filterDateStart, filterDateEnd]);
-  const [previousTicketFilterKey, setPreviousTicketFilterKey] = useState(ticketFilterKey);
-  if (previousTicketFilterKey !== ticketFilterKey) {
-    setPreviousTicketFilterKey(ticketFilterKey);
-    setDraft({
-      category: filterCategory ?? [],
-      capacity: filterCapacity ?? [],
-      vehicle: filterVehicle ?? [],
-      mechanic: filterMechanic ?? [],
-      custodian: filterCustodian ?? [],
-      status: filterStatus ?? [],
-      priority: filterPriority ?? [],
-      dateStart: filterDateStart || '2026-01-01',
-      dateEnd: filterDateEnd || '2026-12-31',
-    });
-
-  }
-
-  const applyFilters = () => {
-    setFilterCategory(draft.category);
-    setFilterCapacity(draft.capacity);
-    setFilterVehicle(draft.vehicle);
-    setFilterMechanic(draft.mechanic);
-    setFilterCustodian(draft.custodian);
-    setFilterStatus(draft.status);
-    setFilterPriority(draft.priority);
-    setFilterDateStart(draft.dateStart);
-    setFilterDateEnd(draft.dateEnd);
+    setFilterStatus(next.length === statuses.length ? [] : next.length ? next : ['__none__']);
   };
-
-  const isDirty = !sameSelection(draft.category, filterCategory ?? [])
-    || !sameSelection(draft.capacity, filterCapacity ?? [])
-    || !sameSelection(draft.vehicle, filterVehicle ?? [])
-    || !sameSelection(draft.mechanic, filterMechanic ?? [])
-    || !sameSelection(draft.custodian, filterCustodian ?? [])
-    || !sameSelection(draft.status, filterStatus ?? [])
-    || !sameSelection(draft.priority, filterPriority ?? [])
-    || draft.dateStart !== (filterDateStart || '2026-01-01')
-    || draft.dateEnd !== (filterDateEnd || '2026-12-31');
 
   return (
     <div className="issue-filter-panel is-inline is-wrap">
@@ -8727,12 +8633,11 @@ function TicketFilterPanel({
           {statuses.map((status) => {
             const card = TICKET_STAT_CARDS.find((item) => item.key === status);
             return <label key={status} className="issue-filter-status-chip" data-status={status} style={{ background: card?.bg ?? '#ede9fe', color: card?.color ?? '#6d28d9' }}>
-              <input type="checkbox" checked={!draft.status.length || draft.status.includes(status)} onChange={() => toggleStatus(status)} />
+              <input type="checkbox" checked={!(filterStatus ?? []).length || (filterStatus ?? []).includes(status)} onChange={() => toggleStatus(status)} />
               <span>{card?.label ?? status}</span>
             </label>;
           })}
         </div>
-        <button type="button" className="filter-apply-btn" onClick={applyFilters} disabled={!isDirty}>Filter</button>
       </div>
     </div>
   );
@@ -8742,31 +8647,23 @@ function TicketFilterPanel({
 // `selected` is the applied list of keys (empty = everything); the chips edit a draft until Filter is pressed.
 function StatusChipFilter({ chips, selected = [], onApply, label = 'Status' }) {
   const all = chips.map((chip) => chip.key);
-  const [draft, setDraft] = useState(selected);
-  const selectedKey = JSON.stringify(selected);
-  const [previousKey, setPreviousKey] = useState(selectedKey);
-  if (previousKey !== selectedKey) {
-    setPreviousKey(selectedKey);
-    setDraft(selected);
-  }
-  const toggle = (key) => setDraft((current) => {
-    const base = current.length ? current : all;
+  const toggle = (key) => {
+    const base = selected.length ? selected : all;
     const next = base.includes(key) ? base.filter((value) => value !== key) : [...base, key];
-    if (!next.length) return current; // at least one status stays ticked
-    return next.length === all.length ? [] : next;
-  });
+    if (!next.length) return; // at least one status stays ticked
+    onApply(next.length === all.length ? [] : next);
+  };
   return (
     <div className="issue-filter-panel is-inline is-wrap status-chip-filter">
       <div className="ticket-filter-controls">
         <div className="issue-filter-status-grid" role="group" aria-label={label}>
           {chips.map((chip) => (
             <label key={chip.key} className="issue-filter-status-chip" data-status={chip.key} style={{ background: chip.bg, color: chip.color }}>
-              <input type="checkbox" checked={!draft.length || draft.includes(chip.key)} onChange={() => toggle(chip.key)} />
+              <input type="checkbox" checked={!selected.length || selected.includes(chip.key)} onChange={() => toggle(chip.key)} />
               <span>{chip.label}</span>
             </label>
           ))}
         </div>
-        <button type="button" className="filter-apply-btn" onClick={() => onApply(draft)} disabled={sameSelection(draft, selected)}>Filter</button>
       </div>
     </div>
   );
@@ -9315,7 +9212,11 @@ function scheduleNextLine(row, role) {
   if (row.status === 'Pending Approval') return { text: 'Waiting for the Admin to approve', tone: 'pending' };
   if (row.status === 'Declined') return { text: row.decline_reason ? `Declined: ${row.decline_reason}` : 'Declined', tone: 'overdue' };
   if (row.status !== 'Scheduled') return null;
-  if (row.resulting_ticket_id) return { text: 'Job created: repair in progress', tone: 'job' };
+  if (row.resulting_ticket_id) {
+    // Say where the job really is, not just that it exists.
+    const jobStage = { 'Pending Approval': 'Job created: waiting for Admin approval', Active: 'Job created: repair in progress', 'For Verification': 'Repair done: waiting for verification' }[row.resulting_ticket?.status];
+    return { text: jobStage ?? 'Job created', tone: 'job' };
+  }
   if (!row.assigned_to) return { text: 'No mechanic assigned yet', warn: true, tone: 'overdue' };
   const day = String(row.scheduled_date).slice(0, 10);
   if (day < today) {
@@ -9329,7 +9230,7 @@ function scheduleNextLine(row, role) {
   return { text: `Approved: due ${formatDate(row.scheduled_date)}`, tone: 'approved' };
 }
 
-function scheduleColumns(onEdit, deleteRecord, currentUser, onViewRecord, restoreRecord, onReassign, onViewTicket, onApprove, onDecline, onRecordWork, onViewSchedule, onStopRepeat) {
+function scheduleColumns(onEdit, deleteRecord, currentUser, onViewRecord, restoreRecord, onReassign, onViewTicket, onApprove, onDecline, onRecordWork, onViewSchedule) {
   return [
     { key: 'id', label: 'ID', locked: true, className: 'cell-center', render: (row) => recordNumber(row, 'schedule_id') },
     { key: 'vehicle', label: 'Vehicle', locked: true, render: (row) => <VehicleCell vehicle={row.vehicle} /> }, { key: 'plate', label: 'Plate Number', className: 'cell-center', render: (row) => row.vehicle?.plate_number ?? '-' },
@@ -9421,9 +9322,7 @@ function scheduleColumns(onEdit, deleteRecord, currentUser, onViewRecord, restor
           <button className="sch-action icon-btn btn-view-action" onClick={(e) => { e.stopPropagation(); onViewSchedule(row); }} type="button" title="View schedule" aria-label="View schedule"><Icon name="eye" size={14} /></button>
           <MaintenanceScheduleActions
             iconOnly
-            row={row} currentUser={currentUser} onEdit={onEdit}
-            onViewRecord={onViewRecord} onReassign={onReassign} onViewTicket={onViewTicket}
-            onApprove={onApprove} onDecline={onDecline} onRecordWork={onRecordWork} onStopRepeat={onStopRepeat}
+            row={row} currentUser={currentUser} onEdit={onEdit} onRecordWork={onRecordWork}
             onRestore={restoreRecord ? () => restoreRecord(`/maintenance-schedules/${row.schedule_id}/restore`, 'Schedule restored for Admin approval.', 'Restore this schedule for Admin approval?') : undefined}
             onDelete={() => deleteRecord(`/maintenance-schedules/${row.schedule_id}`, 'Schedule cancelled.', `Cancel the ${row.maintenance_type} schedule for ${row.vehicle?.vehicle_name ?? 'this vehicle'}? It can be restored later if needed.`)}
           />
@@ -9466,7 +9365,7 @@ function scheduleUrgencyBucket(row) {
 // Deliberately NOT one big click target: unlike a Maintenance Record, a
 // schedule has no detail page to open, and a whole-card click would fight
 // with the action buttons it needs to carry.
-function MaintenanceScheduleDetailPage({ row, currentUser, onBack, ...actions }) {
+function MaintenanceScheduleDetailPage({ row, currentUser, ...actions }) {
   const overdue = isScheduleOverdue(row);
   const completedRecord = row.resulting_maintenance;
   const recurrence = repeatLabel(row);
@@ -9486,7 +9385,6 @@ function MaintenanceScheduleDetailPage({ row, currentUser, onBack, ...actions })
   return (
     <ModulePanel>
       <div className="maintenance-schedule-detail sd2">
-        <button type="button" className="ghost-button schedule-detail-back" onClick={onBack}><Icon name="arrowLeft" size={15} /> Maintenance Schedules</button>
         <div className="sd2-grid">
           <button className="sd2-photo" type="button" disabled={!actions.onViewVehicle || !row.vehicle} onClick={() => actions.onViewVehicle?.(row.vehicle)} aria-label={row.vehicle ? `Open ${row.vehicle.vehicle_name}` : 'Vehicle'}>
             {row.vehicle?.photo_url ? <img src={resolvePhotoUrl(row.vehicle.photo_url)} alt={row.vehicle.vehicle_name} /> : <Icon name="vehicle" size={64} />}
@@ -9526,14 +9424,14 @@ function MaintenanceScheduleActions({ iconOnly = false, row, currentUser, onEdit
     && currentUser?.role === 'Maintenance Personnel' && String(row.assigned_to) === String(currentUser.id);
   return (
     <div className="sch-card-actions">
-      {onStopRepeat && row.recurrence_months && ['Pending Approval', 'Scheduled'].includes(row.status) && canDo(currentUser, 'schedule.stop_repeat') && <button className={actionClass('is-danger')} onClick={() => onStopRepeat(row)} type="button" title="Stop repeating" aria-label="Stop repeating"><Icon name="ban" size={14} />{!iconOnly && <span>Stop repeating</span>}</button>}
+      {onStopRepeat && row.recurrence_months && ['Pending Approval', 'Scheduled'].includes(row.status) && canDo(currentUser, 'schedule.stop_repeat') && <button className={actionClass('is-warning')} onClick={() => onStopRepeat(row)} type="button" title="Stop repeating" aria-label="Stop repeating"><Icon name="ban" size={14} />{!iconOnly && <span>Stop repeating</span>}</button>}
       {canRecordWork && <button className={iconOnly ? 'icon-btn btn-view-action' : actionClass('is-success')} onClick={() => onRecordWork(row)} type="button" title="Open work order" aria-label="Open work order"><Icon name="wrench" size={iconOnly ? 16 : 14} />{!iconOnly && <span>Open work order</span>}</button>}
-      {becameTicket && <button className={actionClass('is-info')} onClick={() => onViewTicket({ ticket_id: row.resulting_ticket_id })} type="button" aria-label={`View Ticket #${ticketNumber(row.resulting_ticket ?? { ticket_id: row.resulting_ticket_id })}`} title={`This schedule became Ticket #${ticketNumber(row.resulting_ticket ?? { ticket_id: row.resulting_ticket_id })} — open it`}><Icon name="eye" size={14} />{!iconOnly && <span>Ticket #{ticketNumber(row.resulting_ticket ?? { ticket_id: row.resulting_ticket_id })}</span>}</button>}
-      {row.status === 'Completed' && row.resulting_maintenance_id && onViewRecord && <button className={actionClass('is-info')} onClick={() => onViewRecord(row)} type="button" title="View Maintenance Record" aria-label={`View Maintenance Record #${recordNumber(row.resulting_maintenance ?? { maintenance_id: row.resulting_maintenance_id }, 'maintenance_id')}`}><Icon name="wrench" size={14} />{!iconOnly && <span>Record #{recordNumber(row.resulting_maintenance ?? { maintenance_id: row.resulting_maintenance_id }, 'maintenance_id')}</span>}</button>}
+      {becameTicket && <button className={actionClass('is-ticket')} onClick={() => onViewTicket({ ticket_id: row.resulting_ticket_id })} type="button" aria-label={`View Ticket #${ticketNumber(row.resulting_ticket ?? { ticket_id: row.resulting_ticket_id })}`} title={`This schedule became Ticket #${ticketNumber(row.resulting_ticket ?? { ticket_id: row.resulting_ticket_id })} — open it`}><Icon name="ticket" size={14} />{!iconOnly && <span>Ticket #{ticketNumber(row.resulting_ticket ?? { ticket_id: row.resulting_ticket_id })}</span>}</button>}
+      {row.status === 'Completed' && row.resulting_maintenance_id && onViewRecord && <button className={actionClass('is-record')} onClick={() => onViewRecord(row)} type="button" title="View Maintenance Record" aria-label={`View Maintenance Record #${recordNumber(row.resulting_maintenance ?? { maintenance_id: row.resulting_maintenance_id }, 'maintenance_id')}`}><Icon name="document" size={14} />{!iconOnly && <span>Record #{recordNumber(row.resulting_maintenance ?? { maintenance_id: row.resulting_maintenance_id }, 'maintenance_id')}</span>}</button>}
       {canDo(currentUser, 'schedule.approve') && ['Pending Approval', 'Declined'].includes(row.status) && onApprove && <button className={actionClass('is-success')} onClick={() => onApprove(row)} type="button" title="Approve" aria-label="Approve"><Icon name="checkCircle" size={14} />{!iconOnly && <span>Approve</span>}</button>}
       {canDo(currentUser, 'schedule.decline') && row.status === 'Pending Approval' && onDecline && <button className={actionClass('is-danger')} onClick={() => onDecline(row)} type="button" title="Decline" aria-label="Decline"><Icon name="close" size={14} />{!iconOnly && <span>Decline</span>}</button>}
-      {(canManageSchedulePlan(row) && canDo(currentUser, 'schedule.edit') && String(row.created_by?.id ?? row.created_by) === String(currentUser.id)) && <button className={actionClass('')} onClick={() => onEdit(row)} type="button" title="Edit" aria-label="Edit"><Icon name="edit" size={14} />{!iconOnly && <span>Edit</span>}</button>}
-      {!schedulePlanLocked(row) && canDo(currentUser, 'schedule.reassign') && row.status === 'Scheduled' && onReassign && <button className={actionClass('is-info')} onClick={() => onReassign(row)} type="button" title="Reassign" aria-label="Reassign"><Icon name="undo" size={14} />{!iconOnly && <span>Reassign</span>}</button>}
+      {(canManageSchedulePlan(row) && canDo(currentUser, 'schedule.edit') && String(row.created_by?.id ?? row.created_by) === String(currentUser.id)) && <button className={actionClass('is-edit')} onClick={() => onEdit(row)} type="button" title="Edit" aria-label="Edit"><Icon name="edit" size={14} />{!iconOnly && <span>Edit</span>}</button>}
+      {!schedulePlanLocked(row) && canDo(currentUser, 'schedule.reassign') && row.status === 'Scheduled' && onReassign && <button className={actionClass('is-neutral')} onClick={() => onReassign(row)} type="button" title="Reassign" aria-label="Reassign"><Icon name="users" size={14} />{!iconOnly && <span>Reassign</span>}</button>}
       {row.status === 'Cancelled'
         ? canManageSchedulePlan(row) && canDo(currentUser, 'schedule.restore') && onRestore && <button className={actionClass('is-success')} onClick={() => onRestore(row)} type="button" title="Restore" aria-label="Restore"><Icon name="undo" size={14} />{!iconOnly && <span>Restore</span>}</button>
         : (canManageSchedulePlan(row) && canDo(currentUser, 'schedule.delete')) && <button className={actionClass('is-danger')} onClick={() => onDelete(row)} type="button" title="Cancel Schedule" aria-label="Cancel Schedule"><Icon name="trash" size={14} />{!iconOnly && <span>Cancel Schedule</span>}</button>}
@@ -11308,7 +11206,7 @@ function TwoColumnSubIssueEditor({ items, onChange, maintenanceTypeOptions, mech
 // TICKET DETAIL PANEL — shown when admin clicks a ticket row
 // =========================================================================
 
-function TicketDetailPanel({ onRecordConditionCheck, user, userId, ticket, lookups, proposalSyncNotice, onAssignTicketMechanic, onReassignCustodian, onLogRepairs, onSubmitForVerification, onVerifyTicket, onCancel, onUncancel, onDelete, onRequestConfirmation, onSetShopTester, onApproveProposal, onDeclineProposal, onUndeclineProposal, onRequestCorrections, onResubmitProposal, onClose, asPage = false, onRecordGoodCheck }) {
+function TicketDetailPanel({ user, userId, ticket, lookups, proposalSyncNotice, onAssignTicketMechanic, onReassignCustodian, onLogRepairs, onSubmitForVerification, onVerifyTicket, onCancel, onUncancel, onDelete, onRequestConfirmation, onSetShopTester, onApproveProposal, onDeclineProposal, onUndeclineProposal, onRequestCorrections, onResubmitProposal, onClose, asPage = false, onRecordGoodCheck }) {
   const [cancelling, setCancelling] = useState(false);
   const [restoring, setRestoring] = useState(false);
   const [reassigningCustodian, setReassigningCustodian] = useState(false);
@@ -11428,17 +11326,7 @@ function TicketDetailPanel({ onRecordConditionCheck, user, userId, ticket, looku
 
         {ticket.status === 'Cancelled' ? (
           <p className="notice danger ticket-process-cancelled"><Icon name="alert" size={15} /> This ticket was cancelled.</p>
-        ) : ticket.status === 'Declined' ? (
-          <p className="notice danger ticket-process-cancelled">
-            <Icon name="alert" size={15} /> This proposal was declined.{ticket.decline_reason ? ` Reason: ${ticket.decline_reason}` : ''}
-            {onRecordConditionCheck && ticket.vehicle_id && (
-              <>
-                {' '}The vehicle stays marked Needs Repair until a new Condition Check.{' '}
-                <button type="button" className="primary-button" onClick={() => onRecordConditionCheck(ticket.vehicle_id)}>Record condition check</button>
-              </>
-            )}
-          </p>
-        ) : (
+        ) : ticket.status === 'Declined' ? null : (
           <div className="ticket-process-flow" role="list" aria-label="Ticket progress">
             {phaseOrder.map((s, i) => {
               const current = phaseOrder.indexOf(ticket.status);
@@ -11624,7 +11512,7 @@ function TicketDetailPanel({ onRecordConditionCheck, user, userId, ticket, looku
               {subIssues.map((si, index) => {
                 const stageBanner = {
                   'Pending Approval': { color: '#d97706', bg: '#fffbeb', text: '#92400e', icon: 'alert', label: 'Cannibalized repair — awaiting Admin approval' },
-                  'For Inspection':   { color: '#7c3aed', bg: '#f5f3ff', text: '#5b21b6', icon: 'search', label: ticket.status === 'For Verification' ? 'Repair logged — awaiting Custodian verification' : 'Repair logged — waiting on the rest of the ticket' },
+                  'For Inspection':   { color: '#7c3aed', bg: '#f5f3ff', text: '#5b21b6', icon: 'search', label: ticket.status === 'For Verification' ? 'Awaiting verification' : 'Repair logged' },
                 }[si.status];
                 const open = isSubExpanded(si.sub_issue_id);
                 const detailsId = `subissue-details-${si.sub_issue_id}`;
@@ -11874,8 +11762,7 @@ function TicketDetailPanel({ onRecordConditionCheck, user, userId, ticket, looku
             </section>
           )}
           {canVerifyTicket && (
-            <section className="ticket-section">
-              <h4><Icon name="checkCircle" size={14} /> Verify Repair</h4>
+            <div className="ticket-verify-action">
               <button className="primary-button" type="button" onClick={() => setVerifying(true)}>
                 <Icon name="checkCircle" size={14} /> Verify Repair
               </button>
@@ -11886,7 +11773,7 @@ function TicketDetailPanel({ onRecordConditionCheck, user, userId, ticket, looku
                   onSubmit={(payload) => onVerifyTicket(ticket, payload).then((ok) => { if (ok !== false) setVerifying(false); })}
                 />
               </FormModal>
-            </section>
+            </div>
           )}
           </div>
         </div>
@@ -11933,7 +11820,7 @@ function TicketDetailPanel({ onRecordConditionCheck, user, userId, ticket, looku
   );
 }
 
-function TicketProfilePage({ ticketId, user, userId, ticketLookups, onBack, onDeleteTicket, onRequestConfirmation, onRecordConditionCheck, ticketAction: sendTicketAction, onRecordGoodCheck }) {
+function TicketProfilePage({ ticketId, user, userId, ticketLookups, onBack, onDeleteTicket, onRequestConfirmation, ticketAction: sendTicketAction, onRecordGoodCheck }) {
   const navigate = useNavigate();
   const [ticket, setTicket] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -12047,7 +11934,6 @@ function TicketProfilePage({ ticketId, user, userId, ticketLookups, onBack, onDe
   return (
     <TicketDetailPanel
       asPage
-      onRecordConditionCheck={onRecordConditionCheck}
       onRecordGoodCheck={onRecordGoodCheck}
       user={user}
       userId={userId}
@@ -12644,7 +12530,7 @@ function TicketModule({
   }, [statSourceTickets]);
 
   const ticketColumnDefs = useMemo(() => ticketTableColumns(onViewTicket, onChangeVisibility), [onViewTicket, onChangeVisibility]);
-  const ticketColumnChooser = useColumnChooser('vms_ticket_list_columns_s2', ticketColumnDefs, ['created', 'vehicle_image', 'repair_source']);
+  const ticketColumnChooser = useColumnChooser('vms_ticket_list_columns_s2', ticketColumnDefs, ['created', 'repair_source']);
 
   return (
     <div className="module-grid ticket-page">
@@ -13974,9 +13860,6 @@ function MechanicWorkOrderModule({
             activeFilter={activeFilter}
             onFilterChange={onFilterChange}
           />
-          <section className="panel module-filter-panel">
-            <StatusChipFilter chips={TICKET_WORK_ORDER_STAT_CARDS} selected={activeFilter} onApply={onFilterChange} />
-          </section>
           <section className="panel operations-board work-order-board work-order-queue-board">
             <div className="operations-board-head">
               <div>
@@ -14110,10 +13993,10 @@ function DonorPartModal({ mode, part, base, donorVehicleId, onClose, onSaved, no
       {mode === 'add' && stock.length > 0 && (
         <label className="dp-field">
           <span>Take it from the salvage inventory</span>
-          <select value={salvageId} onChange={(e) => { setSalvageId(e.target.value); setErrors({}); }}>
+          <SearchableSelect value={salvageId} onChange={(e) => { setSalvageId(e.target.value); setErrors({}); }}>
             <option value="">Not from the inventory (type the part below)</option>
             {stock.map((row) => <option key={row.salvage_part_id} value={row.salvage_part_id}>{row.part_name}: {row.vehicle_name}, {row.quantity_available} left</option>)}
-          </select>
+          </SearchableSelect>
           {chosenStock && <small className="dp-hint">Comes from {chosenStock.vehicle_name}. The stock goes down by the quantity you use.</small>}
         </label>
       )}
@@ -14868,7 +14751,6 @@ function ticketTableColumns(onViewTicket, onChangeVisibility, { repairAction = f
       },
     },
     { key: 'repair_source', label: 'Repair Type', className: 'cell-center', render: (r) => <RepairSourceBadge ticket={r} /> },
-    { key: 'vehicle_image', label: 'Vehicle Image', className: 'cell-center', render: (r) => <PhotoCell alt={r.vehicle?.vehicle_name ?? 'Vehicle'} url={r.vehicle?.photo_url} /> },
     { key: 'status', label: 'Status', className: 'cell-center', render: (r) => {
       // Say it in the list, not only inside the ticket: rework the mechanic must redo, and work sent back to the Admin.
       const subs = r.sub_issues ?? [];
@@ -14887,8 +14769,8 @@ function ticketTableColumns(onViewTicket, onChangeVisibility, { repairAction = f
     { key: 'actions', label: 'Actions', className: 'cell-center', render: (r) => <span className="ticket-list-actions"><button type="button" className="icon-btn btn-view-action" title={repairAction ? 'Open work order' : 'View ticket'} aria-label={`${repairAction ? 'Open work order for ticket' : 'View ticket'} ${ticketNumber(r)}`} onClick={(e) => { e.stopPropagation(); onViewTicket(r); }}><Icon name={repairAction ? 'wrench' : 'eye'} size={16} /></button>{onChangeVisibility && <button type="button" className={`icon-btn ${r.hidden_from_list ? 'btn-reopen-action' : 'btn-archive-action'}`} title={r.hidden_from_list ? 'Restore to my list' : 'Hide from my list; repair tracking continues'} aria-label={`${r.hidden_from_list ? 'Restore' : 'Hide'} ticket ${ticketNumber(r)} ${r.hidden_from_list ? 'to' : 'from'} my list`} onClick={(e) => { e.stopPropagation(); onChangeVisibility(r, !r.hidden_from_list); }}><Icon name={r.hidden_from_list ? 'undo' : 'archive'} size={16} /></button>}</span> },
   ];
   // No Next Step column anywhere (the status says where a ticket is), and the mechanic's work-order list
-  // has no vehicle photo either (the title already names the vehicle and plate).
-  const order = ['ticket_id', 'created', ...(repairAction ? [] : ['vehicle_image']), 'title', 'repair_source', 'priority', 'status', 'personnel', 'actions'];
+  // has no vehicle photo (the title already names the vehicle and plate).
+  const order = ['ticket_id', 'created', 'title', 'repair_source', 'priority', 'status', 'personnel', 'actions'];
   return order.map((key) => columns.find((column) => column.key === key));
 }
 
@@ -14939,7 +14821,6 @@ const PHASE_STEP_COLORS = {
 
 // Order-insensitive comparison for the array-valued filter state used by
 // FilterBar's multi-select dropdowns.
-const sameSelection = (a = [], b = []) => a.length === b.length && a.every((v) => b.includes(v));
 
 // Naive but good-enough English pluralization for filter placeholders
 // ("Priority" -> "Priorities", "Status" -> "Statuses", "Mechanic" -> "Mechanics").
@@ -15614,7 +15495,6 @@ function FilterBar({
   filterCategory,
   setFilterCategory,
   filterCapacity,
-  setFilterCapacity,
   filterStatus,
   setFilterStatus,
   filterPriority,
@@ -15680,22 +15560,6 @@ function FilterBar({
 
   }
 
-  const isDirty = !sameSelection(draft.category, filterCategory ?? [])
-    || !sameSelection(draft.capacity, filterCapacity ?? [])
-    || !sameSelection(draft.status, filterStatus ?? [])
-    || !sameSelection(draft.priority, filterPriority ?? [])
-    || !sameSelection(draft.location, filterLocation ?? [])
-    || !sameSelection(draft.domain, filterDomain ?? []);
-
-  const applyFilters = () => {
-    setFilterCategory(draft.category);
-    setFilterCapacity(draft.capacity);
-    setFilterStatus(draft.status);
-    if (setFilterPriority) setFilterPriority(draft.priority);
-    if (setFilterLocation) setFilterLocation(draft.location);
-    if (setFilterDomain) setFilterDomain(draft.domain);
-  };
-
   const extraFiltersJsx = extraFilters.map((f) => (
     <div className="filter-date-group" key={f.key}>
       <span>{f.label}</span>
@@ -15732,9 +15596,9 @@ function FilterBar({
         <span>Category</span>
         <MultiSelectDropdown
           placeholder="All Categories"
-          options={categories.map((cat) => ({ value: String(cat.category_id), label: cat.category_name }))}
+          options={categoryFilterOptions(categories, vehicles)}
           selected={draft.category}
-          onChange={(vals) => setDraft((d) => ({ ...d, category: vals }))}
+          onChange={(vals) => { setDraft((d) => ({ ...d, category: vals })); setFilterCategory(vals); }}
         />
       </div>}
 
@@ -15746,7 +15610,7 @@ function FilterBar({
             placeholder={`All ${pluralizeLabel(statusLabel)}`}
             options={statusOptions}
             selected={draft.status}
-            onChange={(vals) => setDraft((d) => ({ ...d, status: vals }))}
+            onChange={(vals) => { setDraft((d) => ({ ...d, status: vals })); setFilterStatus(vals); }}
           />
         </div>
       )}
@@ -15759,7 +15623,7 @@ function FilterBar({
             placeholder={`All ${pluralizeLabel(priorityLabel)}`}
             options={priorityOptions}
             selected={draft.priority}
-            onChange={(vals) => setDraft((d) => ({ ...d, priority: vals }))}
+            onChange={(vals) => { setDraft((d) => ({ ...d, priority: vals })); if (setFilterPriority) setFilterPriority(vals); }}
           />
         </div>
       )}
@@ -15772,7 +15636,7 @@ function FilterBar({
             placeholder="All Locations"
             options={locations}
             selected={draft.location}
-            onChange={(vals) => setDraft((d) => ({ ...d, location: vals }))}
+            onChange={(vals) => { setDraft((d) => ({ ...d, location: vals })); if (setFilterLocation) setFilterLocation(vals); }}
           />
         </div>
       )}
@@ -15783,7 +15647,7 @@ function FilterBar({
             placeholder="All Domains (Land/Water)"
             options={domains}
             selected={draft.domain}
-            onChange={(vals) => setDraft((d) => ({ ...d, domain: vals }))}
+            onChange={(vals) => { setDraft((d) => ({ ...d, domain: vals })); if (setFilterDomain) setFilterDomain(vals); }}
           />
         </div>
       )}
@@ -15795,15 +15659,6 @@ function FilterBar({
 
       {statusControls}
 
-      {/* Apply Filter button */}
-      <button
-        type="button"
-        className="filter-apply-btn"
-        onClick={applyFilters}
-        disabled={!isDirty}
-      >
-        Filter
-      </button>
 
       {trailing && <div className="filter-bar-trailing">{trailing}</div>}
     </div>

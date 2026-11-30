@@ -166,6 +166,23 @@ class TicketWorkflowTest extends TestCase
     }
 
     #[Test]
+    public function a_verified_and_closed_repair_puts_the_vehicle_back_to_good_unless_another_repair_is_open(): void
+    {
+        $vehicle = $this->vehicle();
+        $vehicle->update(['condition' => 'Needs Repair']);
+        $ticket = $this->driveTicketToClosed($this->activeTicket($vehicle, ['Worn belt']));
+        $this->assertSame('Closed', $ticket->status);
+        $this->assertSame('Good', $vehicle->fresh()->condition);
+
+        $busy = $this->vehicle();
+        $busy->update(['condition' => 'Needs Repair']);
+        $this->activeTicket($busy, ['Leaking hose']);
+        $first = $this->driveTicketToClosed($this->activeTicket($busy, ['Worn belt']));
+        $this->assertSame('Closed', $first->status);
+        $this->assertSame('Needs Repair', $busy->fresh()->condition, 'another repair for it is still open');
+    }
+
+    #[Test]
     public function archived_tickets_can_be_deleted_and_restored_without_reopening_closed_work(): void
     {
         $ticket = $this->driveTicketToClosed($this->activeTicket($this->vehicle(), ['Worn belt']));

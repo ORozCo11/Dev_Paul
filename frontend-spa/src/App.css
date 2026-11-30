@@ -17851,3 +17851,120 @@ html .icon-btn.readiness-icon-btn { background: #16a34a; border-color: #16a34a; 
 html .icon-btn.readiness-icon-btn:hover { background: #15803d; border-color: #15803d; }
 html .table-shell .icon-btn.readiness-icon-btn, html .row-actions .icon-btn.readiness-icon-btn, html button.icon-btn.readiness-icon-btn { background: #16a34a !important; border-color: #16a34a !important; color: #ffffff !important; }
 html .table-shell .icon-btn.readiness-icon-btn:hover, html .row-actions .icon-btn.readiness-icon-btn:hover, html button.icon-btn.readiness-icon-btn:hover { background: #15803d !important; border-color: #15803d !important; }
+
+/* ===================== UI polish pass ===================== */
+/* Photos: always show the whole picture (letterboxed) instead of cropping it. */
+:is(.form-context-photo, .issue-view-vehicle-photo, .work-tracker-thumb, .ticket-card-photo, .sch-card-photo, .schedule-detail-vehicle-photo, .veh-info-photo, .ticket-reference-photo, .vehicle-profile-photo, .sd2-photo, .dcx-photo, .slg-photo, .photo-box, .ticket-preview-card) img,
+html :is(.photo-thumb, .photo-box-fill, .ticket-preview-photo, .ticket-preview-photo--lg, .lr-wo-photo, .photo-cell),
+html .ticket-preview-card--stacked .ticket-preview-photo,
+html .table-shell .vehicle-cell .photo-thumb,
+html .condition-check-layout .form-context-photo img {
+  object-fit: contain !important;
+  object-position: center;
+  background: var(--surface-2, #eef2f7);
+}
+.sd2-grid { grid-template-columns: minmax(240px, 360px) minmax(0, 1fr); }
+@media (max-width: 800px) { .sd2-grid { grid-template-columns: minmax(0, 1fr); } }
+
+/* Row actions: icon buttons of one size with an even gap, centred, never touching or clipped. */
+html :is(.row-actions, .ticket-list-actions, .schedule-table-actions, .schedule-table-actions .sch-card-actions) {
+  display: inline-flex; align-items: center; justify-content: center; flex-wrap: nowrap; gap: 8px; width: auto;
+}
+html td.cell-center > .row-actions, html td.cell-center > .schedule-table-actions { display: flex; }
+html .schedule-action-cell { width: auto; min-width: 0; }
+html :is(.row-actions, .ticket-list-actions, .schedule-table-actions) :is(button.icon-btn, .sch-action.icon-btn) {
+  flex: 0 0 34px; width: 34px; height: 34px; min-width: 34px; padding: 0; border-radius: 9px;
+}
+html .schedule-table-actions .sch-card-actions .sch-action { min-height: 34px; }
+html .sch-card-actions .sch-action.is-ticket { border-color: #4f46e5; background: #4f46e5; color: #fff; }
+html .sch-card-actions .sch-action.is-ticket:hover { border-color: #4338ca; background: #4338ca; color: #fff; }
+html .sch-card-actions .sch-action.is-record { border-color: #0d9488; background: #0d9488; color: #fff; }
+html .sch-card-actions .sch-action.is-record:hover { border-color: #0f766e; background: #0f766e; color: #fff; }
+html .sch-card-actions .sch-action.is-neutral { border-color: #475569; background: #475569; color: #fff; }
+html .sch-card-actions .sch-action.is-neutral:hover { border-color: #334155; background: #334155; color: #fff; }
+/* Propose repair / cannot check yet: icon buttons like the rest. */
+html .table-shell button.btn-propose-action { background: #d97706; border-color: #d97706; color: #fff !important; }
+html .table-shell button.btn-propose-action:hover { background: #b45309; border-color: #b45309; }
+html .table-shell button.readiness-blocked-icon { background: #e2e8f0; border: 1px solid #cbd5e1; color: #64748b !important; box-shadow: none; }
+html .table-shell button.readiness-blocked-icon:hover { background: #cbd5e1; }
+
+/* Tables never scroll sideways: cells wrap and the table always fits its panel. */
+html .table-shell { overflow-x: hidden; max-width: 100%; }
+html .table-shell table { width: 100%; max-width: 100%; table-layout: auto; }
+html .table-shell :is(th, td) { white-space: normal; overflow-wrap: break-word; padding-left: 8px; padding-right: 8px; }
+html .table-shell :is(td, th):has(.row-actions, .schedule-table-actions, .ticket-list-actions) { white-space: nowrap; width: 1%; }
+html .table-shell :is(.status-badge, .date-badge) { white-space: nowrap; text-align: center; }
+
+/* Vehicle profile › Status card: one tidy list. Label on the left, value on the right; the ticket gets its own full-width row. */
+html .vehicle-profile-page .vehicle-profile-status-body { gap: 0; padding: 4px 18px 10px; }
+html .vehicle-profile-page .vehicle-profile-priority-status,
+html .vehicle-profile-page .vehicle-profile-keydates { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; margin: 0; }
+html .vehicle-profile-page .vehicle-profile-status-item { display: flex; flex-direction: row; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 0; border-bottom: 1px solid var(--border, #e7edf6); }
+html .vehicle-profile-page .vehicle-profile-status-item > span:first-child { flex: 0 0 auto; font-size: .7rem; }
+html .vehicle-profile-page .vehicle-profile-status-item > :last-child { flex: 0 1 auto; max-width: 62%; text-align: right; white-space: normal; }
+html .vehicle-profile-page .vehicle-profile-keydates > div { display: flex; flex-direction: row; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 0; border-bottom: 1px solid var(--border, #e7edf6); }
+html .vehicle-profile-page .vehicle-profile-keydates > div:first-child { flex-direction: column; align-items: stretch; gap: 6px; }
+html .vehicle-profile-page .vehicle-profile-keydates > div:last-child { border-bottom: 0; }
+html .vehicle-profile-page .vehicle-profile-keydates dt { flex: 0 0 auto; font-size: .7rem; }
+html .vehicle-profile-page .vehicle-profile-keydates dd { flex: 0 1 auto; text-align: right; font-size: .82rem; }
+html .vehicle-profile-page .vehicle-profile-keydates > div:first-child dd { text-align: left; }
+html .vehicle-profile-page .vehicle-profile-keydates .vehicle-profile-ticket-link { display: flex; align-items: flex-start; justify-content: flex-start; width: 100%; line-height: 1.35; text-align: left; }
+html .vehicle-profile-page .vehicle-profile-keydates .vehicle-profile-ticket-link svg:first-child { margin-top: 2px; flex-shrink: 0; }
+html .vehicle-profile-page .vehicle-readiness-badge { white-space: normal; }
+
+/* Chart + filters side by side: the filters sit in a tidy grid, aligned to the chart card. */
+html .chart-filter-row > .chart-filter-aside { align-self: stretch; align-items: stretch; padding: 18px 20px; }
+html .chart-filter-aside .filter-bar-container { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 16px; align-content: start; align-items: end; width: 100%; }
+html .chart-filter-aside .filter-label { grid-column: 1 / -1; }
+html .chart-filter-aside .filter-label span { font-size: .8rem; letter-spacing: .06em; }
+html .chart-filter-aside .filter-label + .filter-date-group { grid-column: 1 / -1; }
+html .chart-filter-aside .filter-date-group { min-width: 0; width: 100%; }
+html .chart-filter-aside .filter-date-group > :not(span) { width: 100%; max-width: 100%; }
+html .chart-filter-aside .filter-date-group .multi-select-dropdown { width: 100%; }
+
+/* Ticket proposal form: Cancel and Submit sit side by side, the same size. */
+html .ticket-create-form .ticket-create-actions,
+html .condition-check-layout .ticket-create-form .ticket-create-actions { display: flex; flex-wrap: nowrap; justify-content: flex-end; align-items: center; gap: 12px; margin-left: 0; }
+html .ticket-create-form .ticket-create-actions > button { flex: 0 0 190px; width: 190px; min-width: 0; }
+@media (max-width: 520px) { html .ticket-create-form .ticket-create-actions > button { flex: 1 1 0; width: auto; } }
+
+/* Reports: two even columns, cards in a row share one height; a long title never runs into its icon or arrow. */
+html .report-catalog-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; }
+html .report-category-card { display: flex; flex-direction: column; min-width: 0; }
+html .report-category-card-body { flex: 1; }
+html .report-type-item { align-items: center; min-width: 0; }
+html .report-type-text { min-width: 0; overflow-wrap: break-word; }
+html .report-type-item > svg:last-child { flex: 0 0 auto; margin-left: auto; }
+html .report-generator-panel { min-width: 0; overflow: hidden; }
+html .report-generator-panel :is(input, select, textarea, .searchable-select, .multi-select-dropdown) { max-width: 100%; min-width: 0; }
+@media (max-width: 820px) { html .report-catalog-grid { grid-template-columns: minmax(0, 1fr); } }
+html .chart-filter-aside .filter-bar-container:not(:has(> div:nth-child(4))) > .filter-date-group { grid-column: 1 / -1; }
+
+@media (max-width: 520px) { html .metric-card-body > span { white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.2; } }
+
+/* A long link inside a table cell wraps instead of pushing the table wider than its panel. */
+html .table-shell td button:not(.icon-btn):not(.readiness-text-btn) { white-space: normal; text-align: inherit; max-width: 100%; height: auto; min-height: 36px; padding-top: 6px; padding-bottom: 6px; }
+@media (max-width: 767px) { html .table-shell td:has(.row-actions, .schedule-table-actions, .ticket-list-actions) { white-space: normal; width: auto; } }
+
+/* Rows with fewer icons keep them in the same columns as the longest row: icons line up from the left edge of the Action cell. */
+@media (min-width: 768px) {
+  html .table-shell td:has(.row-actions, .schedule-table-actions, .ticket-list-actions) { text-align: left; }
+  html :is(.row-actions, .ticket-list-actions, .schedule-table-actions, .schedule-table-actions .sch-card-actions) { justify-content: flex-start; }
+  html .schedule-table-actions .sch-card-actions { width: auto; }
+}
+
+/* Stop repeating lives on the edit page of a repeating service. */
+html .schedule-repeat-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; padding: 12px 16px; border: 1px solid #fcd34d; border-radius: 12px; background: #fffbeb; color: #78350f; font-size: 14px; }
+html .schedule-repeat-bar .sch-action { display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border-radius: 9px; border: 1px solid #b45309; background: #b45309; color: #fff; font-weight: 600; cursor: pointer; }
+html[data-theme="dark"] .schedule-repeat-bar { background: #3b2a0a; border-color: #92400e; color: #fde68a; }
+
+/* Detail-page action buttons share one size; Edit is solid blue like the table's Edit icon. */
+html .sd2-actions .sch-card-actions .sch-action:not(.icon-btn) { min-height: 38px; padding: 8px 16px; border-radius: 9px; font-weight: 600; }
+html .sch-card-actions .sch-action.is-edit { border-color: #2563eb; background: #2563eb; color: #fff; }
+html .sch-card-actions .sch-action.is-edit:hover { border-color: #1d4ed8; background: #1d4ed8; color: #fff; }
+
+/* The Verify Repair button stands alone, without a panel around it. */
+html .ticket-verify-action { display: flex; justify-content: flex-start; margin-top: 4px; }
+
+/* The stage pill is only as wide as its text. */
+html .subissue-stage-banner { display: inline-flex; width: fit-content; max-width: 100%; align-self: flex-start; justify-self: start; padding: 4px 12px; }

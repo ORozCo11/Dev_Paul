@@ -8,3 +8,7 @@
 .searchable-select-empty { padding:10px; color:#64748b; }
 html[data-theme="dark"] .searchable-select-menu { background:#182536; color:#e2e8f0; border-color:#475569; }
 html[data-theme="dark"] .searchable-select-menu > button:is(:hover,.is-highlighted,[aria-selected="true"]) { background:#253c5d; color:#bfdbfe; }
+.searchable-select-menu > .searchable-select-footer { position:sticky; bottom:-4px; margin-top:4px; border-top:1px solid #e2e8f0; border-radius:0 0 4px 4px; background:#fff; color:#1d4ed8; font-weight:700; }
+.searchable-select-menu > .searchable-select-footer:hover { background:#eff6ff; }
+html[data-theme="dark"] .searchable-select-menu > .searchable-select-footer { background:#182536; color:#93c5fd; border-top-color:#475569; }
+html[data-theme="dark"] .searchable-select-menu > .searchable-select-footer:hover { background:#253c5d; }

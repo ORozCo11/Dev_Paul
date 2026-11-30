@@ -173,6 +173,9 @@ class FleetController extends Controller
             return true;
         }));
 
+        $readinessSummary = $this->fleetReadinessSummary($latestChecks);
+        $readinessWatchList = $this->readinessWatch($latestChecks);
+
         return response()->json([
             'metrics' => $metrics,
             'badge_counts' => [
@@ -256,6 +259,10 @@ class FleetController extends Controller
                     : 0,
                 // Salvage Inventory: the Admin's decommission requests waiting for a decision, and for a mechanic the
                 // decommissioned vehicles that still have no parts listed (and were not marked "no usable parts").
+                // Vehicles that are not verified ready to respond right now (what the Not Ready to Respond page lists).
+                'vehiclesNotReady' => max(0, $readinessSummary['operational_total'] - $readinessSummary['verified_ready']),
+                // The Custodian's readiness to-do list: vehicles whose check is missing, expired or failed.
+                'vehiclesReadiness' => $user->hasRole('Custodian') ? count($readinessWatchList) : 0,
                 'salvage' => $user->hasRole('Admin')
                     ? Vehicle::where('decommission_status', 'Proposed')->where('status', '!=', 'Decommissioned')->count()
                     : ($user->hasRole('Maintenance Personnel')
@@ -317,7 +324,7 @@ class FleetController extends Controller
             // #12 — one fleet-wide headline: "X of Y emergency vehicles ready
             // right now", plus a hard alert when any category has zero ready
             // units (no_coverage). Answers "can we respond at all?" at a glance.
-            'fleet_readiness_summary' => $this->fleetReadinessSummary($latestChecks),
+            'fleet_readiness_summary' => $readinessSummary,
 
             // Gap 2 — Preventive maintenance with teeth: overdue/due-soon PM is
             // surfaced as an at-risk signal instead of a silent calendar list.
@@ -325,7 +332,7 @@ class FleetController extends Controller
 
             // Gap A — available vehicles whose readiness check is stale, failed,
             // or never done: "available" but not verified ready to respond.
-            'readiness_watch' => $this->readinessWatch($latestChecks),
+            'readiness_watch' => $readinessWatchList,
             'criticality_watch' => $this->criticalityWatch($latestChecks),
 
             // Gap B — standing single-point-of-failure risk, visible even while

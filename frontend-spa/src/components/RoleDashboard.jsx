@@ -99,14 +99,14 @@ export default function RoleDashboard({ data, user, basePath, onNavigate, onGoTo
   tasks.forEach((task) => { if (!groupOrder.includes(groupOf(task))) groupOrder.push(groupOf(task)); });
   tasks.sort((a, b) => groupOrder.indexOf(groupOf(a)) - groupOrder.indexOf(groupOf(b)) || String(a.date ?? '').localeCompare(String(b.date ?? '')));
   const kpis = admin ? [
-    { label: 'Pending Approvals', value: pending ? '—' : pendingTickets.length + pendingSchedules.length, detail: 'Ticket proposals and schedule bookings', icon: 'clipboard', open: () => go('tickets', ['Pending Approval']) },
+    { label: 'Pending Approvals', value: pending ? '—' : pendingTickets.length + pendingSchedules.length, detail: 'Ticket proposals and schedule bookings', icon: 'clipboard', open: () => (pendingTickets.length || !pendingSchedules.length ? go('tickets', ['Pending Approval']) : go('schedules', ['Pending Approval'])) },
     { label: 'Active Maintenance', value: metric('Vehicles Under Maintenance'), detail: `of ${metric('Total Vehicles')} vehicles under maintenance`, icon: 'wrench', open: () => go('vehicles', ['Under Maintenance']) },
     { label: 'Overdue Maintenance', value: metric('Overdue Maintenance'), detail: 'Scheduled maintenance past due', icon: 'calendar', open: () => go('schedules', ['Overdue']) },
     { label: 'Available Vehicles', value: metric('Available Vehicles'), detail: `of ${metric('Total Vehicles')} vehicles`, icon: 'vehicle', open: () => go('vehicles', ['Available']) },
   ] : custodian ? [
     { label: 'Pending Verification', value: pending ? '—' : verifications.length, icon: 'checkCircle', open: () => go('ticketVerifications', ['Pending']) },
     { label: 'Readiness Checks Needed', value: watch.length, icon: 'vehicle', open: () => go('vehicles') },
-    { label: 'Vehicles Needing Repair', value: data.badge_counts?.conditions ?? 0, detail: 'Flagged by a condition check', icon: 'alert', open: () => go('conditions') },
+    { label: 'Vehicles Needing Repair', value: data.badge_counts?.conditions ?? 0, detail: 'Flagged by a condition check', icon: 'alert', open: () => go('conditions', ['Needs Repair']) },
     { label: 'My Open Reports', value: data.badge_counts?.issues ?? 0, detail: 'Issue reports not yet resolved', icon: 'clipboard', open: () => go('issues') },
   ] : [
     { label: 'My Active Work Orders', value: pending ? '—' : activeMine.length, icon: 'wrench', open: () => go('ticketWorkOrders', ['Pending']) },

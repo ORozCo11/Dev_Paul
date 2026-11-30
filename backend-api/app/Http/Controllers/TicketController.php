@@ -1182,6 +1182,7 @@ class TicketController extends Controller
 
             $ticket->vehicle->update(['readiness_invalidated_at' => now()]);
             $this->recomputeVehicleStatus($ticket->vehicle_id, $request);
+            $this->clearConditionAfterVerifiedRepair($ticket->vehicle_id, $ticket->ticket_id, $request);
             $this->history($ticket->vehicle, 'Ticket Closed', 'Repair independently verified and ticket closed. A fresh readiness check is required.', 'maintenance_tickets', $ticket->ticket_id, $request);
 
             $this->log(
@@ -2353,6 +2354,27 @@ class TicketController extends Controller
 
         $schedule->update(['status' => 'Completed']);
         $schedule->seedNextRecurrence(now()->toDateString(), $userId);
+    }
+
+    /**
+     * A repair the Custodian has independently verified and closed means the vehicle no longer needs that repair:
+     * its condition goes back to Good, unless another repair ticket for it is still open.
+     */
+    private function clearConditionAfterVerifiedRepair(int $vehicleId, int $closedTicketId, Request $request): void
+    {
+        $vehicle = Vehicle::find($vehicleId);
+        if (!$vehicle || $vehicle->condition === 'Good' || in_array($vehicle->status, ['Inactive', 'Decommissioned'], true)) {
+            return;
+        }
+        $otherOpen = MaintenanceTicket::where('vehicle_id', $vehicleId)
+            ->where('ticket_id', '!=', $closedTicketId)
+            ->whereNotIn('status', ['Closed', 'Cancelled', 'Declined'])
+            ->exists();
+        if ($otherOpen) {
+            return;
+        }
+        $vehicle->update(['condition' => 'Good']);
+        $this->history($vehicle, 'Condition Updated', "{$vehicle->vehicle_name} is back to Good condition: its repair was verified and the ticket closed.", 'vehicles', $vehicle->vehicle_id, $request);
     }
 
     private function recomputeVehicleStatus(int $vehicleId, Request $request): void
