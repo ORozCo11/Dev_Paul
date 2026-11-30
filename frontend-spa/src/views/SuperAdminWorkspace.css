@@ -349,3 +349,9 @@ html:root[data-theme] .superadmin-shell .sa-toolbar .local-search-input { width:
 /* Super Admin tables fit their panel too. */
 html:root[data-theme] .superadmin-shell .table-shell.sa-table { overflow-x: hidden; }
 html:root[data-theme] .superadmin-shell .table-shell.sa-table :is(th, td) { white-space: normal; overflow-wrap: break-word; }
+
+/* Super Admin tables get the same blue title bar as every other role's tables. */
+.superadmin-shell .sa-management-card:has(> .sa-card-header) { border: 1px solid #2563eb; }
+.superadmin-shell .sa-card-header { background: #2563eb; color: #fff; padding: 18px 20px; }
+.superadmin-shell .sa-card-header h3 { margin: 0; color: #fff; font-size: 1.05rem; font-weight: 800; }
+.superadmin-shell .sa-card-header p { margin: 4px 0 0; color: rgba(255, 255, 255, 0.88); font-size: 0.86rem; }

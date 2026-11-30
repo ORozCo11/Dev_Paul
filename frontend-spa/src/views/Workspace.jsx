@@ -9220,10 +9220,11 @@ function scheduleNextLine(row, role) {
   if (!row.assigned_to) return { text: 'No mechanic assigned yet', warn: true, tone: 'overdue' };
   const day = String(row.scheduled_date).slice(0, 10);
   if (day < today) {
-    // The red OVERDUE badge above already says it is late; this line says what the reader can do about it.
-    const text = role === 'Maintenance Personnel' ? 'Not started. Open it to record the work.'
-      : role === 'Admin' ? 'No job started. Check with the mechanic or reassign.'
-      : 'Waiting for the mechanic to start.';
+    // Overdue does not mean a job exists: say so, and say why it was held when the system skipped it.
+    const why = row.hold_reason ? ` Held: ${row.hold_reason}` : '';
+    const text = role === 'Maintenance Personnel' ? `No job yet. Open it to start and record the work.${why}`
+      : role === 'Admin' ? `No job yet. Check with the mechanic or reassign.${why}`
+      : `No job yet: waiting for the mechanic to start.${why}`;
     return { text, warn: true, tone: 'late' };
   }
   if (day === today) return { text: 'Due today: ready to start', tone: 'today' };

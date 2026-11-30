@@ -85,8 +85,9 @@ export function AdminFilterField({ label, children }) {
   return <div className="sa-filter-field"><label htmlFor={id}>{label}</label>{cloneElement(children, { id })}</div>;
 }
 
-export function AdminManagementCard({ summary, toolbar, children, className = '' }) {
+export function AdminManagementCard({ title, description, summary, toolbar, children, className = '' }) {
   return <section className={`sa-management-card ${className}`.trim()}>
+    {title && <header className="sa-card-header"><h3>{title}</h3>{description && <p>{description}</p>}</header>}
     {summary && <div className="sa-card-summary">{summary}</div>}
     {toolbar && <div className="sa-toolbar">{toolbar}</div>}
     {children}

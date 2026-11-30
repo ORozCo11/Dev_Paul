@@ -119,7 +119,7 @@ export default function SupportCenterTab({ onRequestConfirmation, onSuccess, onO
     : <><button type="button" className="primary-button" onClick={() => requestAction(selected, selected.status === 'Resolved' ? 'reopen' : 'resolve')}>{selected.status === 'Resolved' ? 'Reopen Report' : 'Mark Resolved'}</button><button type="button" className="ghost-button danger" onClick={() => requestAction(selected, 'delete')}>Delete Report</button></>}</div>;
 
   return <div className="superadmin-tab">
-    <AdminManagementCard className="sa-support-card"
+    <AdminManagementCard title="Concern reports" description="Public concerns sent through the Support Center." className="sa-support-card"
       summary={<><div className="sa-support-summary"><strong>{openReports.length} open {openReports.length === 1 ? 'concern' : 'concerns'}</strong><span>Public submissions for platform review. <Link to="/support">Open public Support Center</Link></span></div>
         <div className="sa-segments sa-support-views">{[['open', 'Open Concerns', openReports.length], ['history', 'Concern History', history.length]].map(([key, label, count]) => <button key={key} type="button" aria-pressed={view === key} onClick={() => { setView(key); setSelectedId(null); }}>{label}<span>{count}</span></button>)}</div></>}
       toolbar={<><LocalSearchInput value={search} onChange={setSearch} placeholder="Search concern, barangay, or reporter..." />{view === 'history' && <AdminFilterField label="Show"><SearchableSelect value={historyFilter} onChange={(event) => setHistoryFilter(event.target.value)}><option value="">Resolved and Deleted</option><option>Resolved</option><option>Deleted</option></SearchableSelect></AdminFilterField>}</>}>
