@@ -55,7 +55,6 @@ export default function AuthHeader() {
           <nav className="auth-page-nav">
             <Link to={dashboardPath ?? '/login'}>Home</Link>
             <Link to="/about">About</Link>
-            <Link to="/developers">Team</Link>
             <Link to="/support">Support Center</Link>
           </nav>
           {dashboardPath ? (
