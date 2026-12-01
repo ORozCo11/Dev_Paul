@@ -363,6 +363,18 @@ VITE_API_BASE_URL=http://127.0.0.1:8001/api
 | Maintenance Personnel | `maintenance2@barangay.gov` | `maintenance123` |
 | Maintenance Personnel | `maintenance3@barangay.gov` | `maintenance123` |
 
+**Super Admin** (the LGU): `superadmin@barangay.gov` / `superadmin123`. Use it to see the 80 Cebu City barangays under Barangay Management and to create an Admin for one (the green `+`). The new Admin's temporary password is shown once on screen; that Admin signs in, sets a new password, then creates Custodian and Maintenance accounts.
+
+**Second demo barangay (Basak Pardo)**, seeded by `BasakPardoDemoSeeder` (run alone with `php artisan db:seed --class=BasakPardoDemoSeeder`; it does nothing if it is already there):
+
+| Role | Email | Password |
+|---|---|---|
+| Admin | `admin.basakpardo@barangay.gov` | `admin123` |
+| Custodian | `custodian.basakpardo@barangay.gov`, `custodian2.basakpardo@barangay.gov` | `custodian123` |
+| Maintenance Personnel | `maintenance.basakpardo@barangay.gov`, `maintenance2.basakpardo@barangay.gov` | `maintenance123` |
+
+It has 5 vehicles, tickets in every stage (Pending Approval, Active, For Verification, Declined, Cancelled, Closed), schedules that are pending, upcoming, overdue and completed (each completed one linked to its closed ticket), a decommissioned vehicle with a salvage part, and condition and readiness checks.
+
 > ⚠️ These are **development** credentials — change them before any real deployment.
 
 ---

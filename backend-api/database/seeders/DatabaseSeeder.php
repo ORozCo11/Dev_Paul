@@ -23,6 +23,8 @@ class DatabaseSeeder extends Seeder
             FleetReferenceSeeder::class,
             SampleFleetSeeder::class,
             GuadalupeSampleSeeder::class,
+            // Second demo barangay with an Admin, staff, tickets in every stage, schedules and a salvage part.
+            BasakPardoDemoSeeder::class,
             // Demo account-switcher login (superadmin@demotest.com / test123), local/testing only.
             ImpersonationAccountSeeder::class,
         ]);
