@@ -17978,3 +17978,8 @@ html .row-actions-visible :is(button.icon-btn) { flex: 0 0 34px; width: 34px; he
   html .table-shell tbody td { flex-wrap: wrap; }
   html .table-shell tbody td > :not(.row-actions) { min-width: 0; max-width: 100%; }
 }
+
+/* Readiness pages: Category and Location sit beside the search instead of a side panel. */
+.panel-header-bar .inline-table-filters { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-left:auto; }
+.panel-header-bar .inline-table-filters > * { min-width:170px; }
+@media (max-width:767px){ .panel-header-bar .inline-table-filters { width:100%; margin-left:0; } .panel-header-bar .inline-table-filters > * { flex:1 1 100%; } }

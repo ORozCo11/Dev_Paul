@@ -36,7 +36,7 @@ html:root[data-theme] .superadmin-shell select, html:root[data-theme] .superadmi
 html:root[data-theme] .superadmin-shell select { padding-right:30px; }
 html:root[data-theme] .superadmin-shell select:disabled { background-color:var(--sa-subtle); color:var(--sa-muted); }
 .superadmin-shell .sa-search { display:flex; align-items:center; gap:9px; flex:2 1 240px; min-width:0; min-height:40px; padding:0 12px; color:var(--sa-muted); border:1px solid var(--sa-border); border-radius:7px; background:var(--sa-surface); }
-html:root[data-theme] .superadmin-shell .sa-search input[type="search"] { min-width:0; width:100%; min-height:38px; padding:8px 0; border:0; box-shadow:none; background:transparent; outline:none; }
+html:root[data-theme] .superadmin-shell .sa-search input { min-width:0; width:100%; min-height:38px; padding:8px 0; border:0; box-shadow:none; background:transparent; outline:none; }
 .superadmin-shell .sa-search:focus-within { outline:2px solid #93c5fd; border-color:#2563eb; }
 .superadmin-shell .sa-search > svg { flex-shrink:0; }
 .superadmin-shell .sa-search button { display:grid; place-items:center; padding:3px; border:0; background:transparent; color:var(--sa-muted); cursor:pointer; }
@@ -355,3 +355,7 @@ html:root[data-theme] .superadmin-shell .table-shell.sa-table :is(th, td) { whit
 .superadmin-shell .sa-card-header { background: #2563eb; color: #fff; padding: 18px 20px; }
 .superadmin-shell .sa-card-header h3 { margin: 0; color: #fff; font-size: 1.05rem; font-weight: 800; }
 .superadmin-shell .sa-card-header p { margin: 4px 0 0; color: rgba(255, 255, 255, 0.88); font-size: 0.86rem; }
+
+.superadmin-shell .sa-tip { display:inline-flex; cursor:not-allowed; }
+.superadmin-shell .sa-tip > button:not(:disabled) { cursor:pointer; }
+.superadmin-shell .sa-tip > button:disabled { pointer-events:none; }

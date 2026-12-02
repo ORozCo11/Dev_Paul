@@ -11,6 +11,7 @@ import {
 } from '../data/paknaanLocationDensity';
 import { BOUNDARY_REFERENCE_ATTRIBUTION, geoJsonToPolygons } from '../utils/boundary';
 import BoundaryMapDetails from './BoundaryMapDetails';
+import { lockBodyScroll } from '../utils/scrollLock';
 
 // Normalizes a hub record from the Laravel `/hubs` API into the shape the map/UI expects.
 function normalizeHub(record) {
@@ -331,11 +332,10 @@ function LocationDensityMap({
       if (event.key === 'Escape') setIsMaximized(false);
     };
     window.addEventListener('keydown', handleKeyDown);
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    const unlock = lockBodyScroll();
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
-      document.body.style.overflow = previousOverflow;
+      unlock();
     };
   }, [isMaximized]);
 

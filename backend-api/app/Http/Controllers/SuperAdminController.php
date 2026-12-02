@@ -558,7 +558,7 @@ class SuperAdminController extends Controller
         ]);
 
         $this->sendMail($user, new AccountMail($user, $data['subject'], 'message', ['body' => $data['message']]));
-        $this->log($request, 'Edit', "Emailed {$user->name} ({$user->email}): {$data['subject']}");
+        $this->log($request, 'Sent email', "Emailed {$user->name} ({$user->email}): {$data['subject']}");
 
         return response()->json(['message' => "Email sent to {$user->email}."]);
     }
@@ -618,6 +618,10 @@ class SuperAdminController extends Controller
 
     private function provisionAdmin(Request $request, Barangay $barangay, array $data): array
     {
+        // One person leads one barangay: the same name cannot be an active Admin elsewhere.
+        $elsewhere = User::havingRole('Admin')->where('is_active', true)->where('barangay_id', '!=', $barangay->id)
+            ->whereRaw('LOWER(TRIM(name)) = ?', [mb_strtolower(trim($data['name']))])->with('barangay')->first();
+        if ($elsewhere) abort(422, "{$elsewhere->name} is already the Admin of Barangay {$elsewhere->barangay?->name}. One person can only be Admin of one barangay.");
         $admin = User::create($data + [
             'password' => Hash::make(Str::random(40)),
             'role' => 'Admin',
@@ -652,7 +656,7 @@ class SuperAdminController extends Controller
         $user->update(['email' => $data['email']]);
         $plain = $this->issueTemporaryPassword($user);
         $emailed = $this->emailCredentials($user, $plain, $request->user()->name);
-        $this->log($request, 'Edit', "Changed the email of {$user->name} from {$old} to {$user->email} and sent new temporary credentials.");
+        $this->log($request, 'Sent email', "Changed the email of {$user->name} from {$old} to {$user->email} and sent new temporary credentials.");
 
         return response()->json(['temporary_password' => $plain, 'email_sent' => $emailed, 'email' => $user->email]);
     }
@@ -663,7 +667,7 @@ class SuperAdminController extends Controller
         $this->requireAbility($request, 'user.email_platform', 'Only a Super Admin can perform this action.');
         $me = $request->user();
         $this->sendMail($me, new AccountMail($me, 'VMS email check', 'message', ['body' => 'This is a test from VMS. If you can read it, emails to your barangays\' staff will arrive too.']));
-        $this->log($request, 'Edit', "Sent a test email to {$me->email}.");
+        $this->log($request, 'Sent email', "Sent a test email to {$me->email}.");
 
         return response()->json(['message' => "A test email was sent to {$me->email}. Check your inbox (and Spam)."]);
     }
@@ -676,7 +680,7 @@ class SuperAdminController extends Controller
 
         $plain = $this->issueTemporaryPassword($user);
         $emailed = $this->emailCredentials($user, $plain, $request->user()->name);
-        $this->log($request, 'Edit', "Sent new temporary credentials to {$user->name} ({$user->email}).");
+        $this->log($request, 'Sent email', "Sent new temporary credentials to {$user->name} ({$user->email}).");
 
         return response()->json(['temporary_password' => $plain, 'email_sent' => $emailed, 'email' => $user->email]);
     }
@@ -877,7 +881,7 @@ class SuperAdminController extends Controller
         }
 
         $concernReport->update([$sentColumn => now()]);
-        $this->log($request, 'Edit', "Emailed the reporter of concern report #{$concernReport->id} ({$email}): {$data['subject']}");
+        $this->log($request, 'Sent email', "Emailed the reporter of concern report #{$concernReport->id} ({$email}): {$data['subject']}");
 
         return response()->json(['message' => "Email sent to {$email}.", 'report' => $concernReport->fresh('resolvedBy')]);
     }

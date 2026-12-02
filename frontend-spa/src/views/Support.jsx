@@ -89,6 +89,11 @@ export default function Support() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (submitting) return;
+    const contact = form.reporter_contact.trim();
+    if (contact && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contact) && !/^(09\d{9}|\+639\d{9})$/.test(contact.replace(/[\s-]/g, ''))) {
+      setResult({ type: 'error', text: 'Enter a valid email address or a Philippine mobile number (09XXXXXXXXX).' });
+      return;
+    }
     setResult(null);
     setSubmitting(true);
     try {
@@ -172,7 +177,7 @@ export default function Support() {
             <label className="auth-field">
               <span>Email or phone (optional)</span>
               <div className="auth-input-wrapper auth-input-plain">
-                <input type="text" name="reporter_contact" value={form.reporter_contact} onChange={handleChange} maxLength={255} />
+                <input type="text" name="reporter_contact" value={form.reporter_contact} onChange={handleChange} maxLength={255} placeholder="name@email.com or 09XXXXXXXXX" />
               </div>
             </label>
 

@@ -24,7 +24,13 @@ class ConcernReportController extends Controller
             'barangay_name' => ['nullable', 'string', 'max:255'],
             'description' => ['nullable', 'required_if:concern_type,Other', 'string', 'max:2000'],
             'reporter_name' => ['nullable', 'string', 'max:255'],
-            'reporter_contact' => ['nullable', 'string', 'max:255'],
+            'reporter_contact' => ['nullable', 'string', 'max:255', function ($attribute, $value, $fail) {
+                $value = trim((string) $value);
+                if ($value === '') return;
+                $isEmail = filter_var($value, FILTER_VALIDATE_EMAIL) !== false;
+                $isPhone = (bool) preg_match('/^(09\d{9}|\+639\d{9})$/', preg_replace('/[\s-]/', '', $value));
+                if (! $isEmail && ! $isPhone) $fail('Enter a valid email address or a Philippine mobile number (09XXXXXXXXX).');
+            }],
         ], [
             'description.required_if' => 'Please describe the concern.',
         ]);

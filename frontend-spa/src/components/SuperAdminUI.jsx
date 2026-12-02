@@ -3,6 +3,7 @@ import { cloneElement, Fragment, useEffect, useId, useRef, useState } from 'reac
 import Icon from './Icon';
 import ConfirmDialog from './ConfirmDialog';
 import SuccessCheck from './SuccessCheck';
+import { lockBodyScroll } from '../utils/scrollLock';
 
 export function AdminConfirmDialog({ dialog, busy, onCancel, onConfirm }) {
   const current = useRef({ busy, onCancel });
@@ -44,7 +45,7 @@ export function StatusBadge({ value }) {
 }
 
 export function LocalSearchInput({ value, onChange, placeholder = 'Search...' }) {
-  return <div className="sa-search"><Icon name="search" size={17} /><input type="search" aria-label={placeholder} value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} />{value && <button type="button" aria-label="Clear search" onClick={() => onChange('')}><Icon name="close" size={14} /></button>}</div>;
+  return <div className="sa-search"><Icon name="search" size={17} /><input type="text" inputMode="search" aria-label={placeholder} value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} />{value && <button type="button" aria-label="Clear search" onClick={() => onChange('')}><Icon name="close" size={14} /></button>}</div>;
 }
 
 export function PaginatedTable({ columns, rows, emptyMessage = 'No matching records', emptyDescription = 'Try another search or adjust the filters.', emptyIcon, groupBy, rowClassName, initialPageSize = 25, pageSizeOptions = [10, 25, 50, 100], pagination, onPageChange, onPageSizeChange }) {
@@ -106,8 +107,7 @@ export function AdminActionDrawer({ title, description, onClose, children, foote
   useEffect(() => { closeRef.current = onClose; }, [onClose]);
   useEffect(() => {
     const previous = document.activeElement;
-    const oldOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    const unlock = lockBodyScroll();
     const panel = panelRef.current;
     panel.querySelector('button')?.focus();
     const keydown = (event) => {
@@ -122,7 +122,7 @@ export function AdminActionDrawer({ title, description, onClose, children, foote
       if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
     };
     document.addEventListener('keydown', keydown);
-    return () => { document.body.style.overflow = oldOverflow; document.removeEventListener('keydown', keydown); if (previous?.isConnected) previous.focus(); };
+    return () => { unlock(); document.removeEventListener('keydown', keydown); if (previous?.isConnected) previous.focus(); };
   }, []);
   return <div className={`sa-drawer-overlay${centered ? ' sa-modal' : ''}`} onClick={onClose}>
     <section ref={panelRef} className={`sa-drawer ${className}`.trim()} role="dialog" aria-modal="true" aria-labelledby={titleId} onClick={(event) => event.stopPropagation()}>

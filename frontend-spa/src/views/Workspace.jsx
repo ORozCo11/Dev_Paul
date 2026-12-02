@@ -3141,7 +3141,7 @@ function Workspace() {
             <FormPage
               description="Planned inspections and preventive maintenance (such as oil changes), listed by date. Add a schedule to plan one; the assigned mechanic marks it done."
               onBack={() => { setPrefilledScheduleData(null); returnToModule('schedules'); }}
-              fields={scheduleFields(lookups, allHubs, Boolean(editScheduleId), !editScheduleId && !canDo(user, 'schedule.create'), scheduleInitialValues?.status)}
+              fields={scheduleFields(lookups, allHubs, Boolean(editScheduleId), !editScheduleId && !canDo(user, 'schedule.create'), scheduleInitialValues?.status, Boolean(editScheduleId || prefilledScheduleData?.vehicle_id))}
               initialValues={scheduleInitialValues}
               onSubmit={(payload) => submitFormPage('schedules', editScheduleId ? { schedule_id: editScheduleId } : null, payload)}
               submitLabel={editScheduleId ? 'Update service' : (canDo(user, 'schedule.create') ? 'Schedule service' : 'Send Suggestion')}
@@ -3441,7 +3441,7 @@ function Workspace() {
             />
           ) : undefined}
           chart={vehicleView !== 'all' ? <PageChart spec={pageCharts[vehicleView]} /> : undefined}
-          filterBar={
+          filterBar={vehicleView !== 'all' ? undefined :
             <FilterBar
               categories={lookups.categories}
               vehicles={lookups.vehicles}
@@ -3460,6 +3460,10 @@ function Workspace() {
         >
           <div className="panel-header-bar">
             <h3>{vehicleView === 'ready' ? 'Ready to Respond' : vehicleView === 'notready' ? 'Not Ready to Respond' : vehicleView === 'readiness' ? 'Readiness Check' : 'All Vehicles'} <span className="count-badge">{visibleRows.length}</span></h3>
+            {vehicleView !== 'all' && <div className="inline-table-filters">
+              <MultiSelectDropdown placeholder="All Categories" options={categoryFilterOptions(lookups.categories, lookups.vehicles)} selected={filterCategory} onChange={setFilterCategory} />
+              <MultiSelectDropdown placeholder="All Locations" options={[...new Set((lookups.vehicles ?? []).map((v) => v.current_location?.trim()).filter(Boolean))].sort()} selected={filterLocation} onChange={setFilterLocation} />
+            </div>}
             <LocalSearchInput
               value={searchQuery}
               onChange={setSearchQuery}
@@ -6108,7 +6112,10 @@ function SmartFormFields({ fields, initialValues, onCancel, cancelLabel = 'Cance
               value={values[field.name] ?? ''}
             />
           ) : null}
-          {field.type === 'select' ? (
+          {field.type === 'select' && field.locked ? (
+            <input type="text" name={field.name} className="locked-field" readOnly tabIndex={-1} value={String((field.options ?? []).find((option) => String(option?.value ?? option) === String(values[field.name]))?.label ?? values[field.name] ?? '')} />
+          ) : null}
+          {field.type === 'select' && !field.locked ? (
             <SearchableSelect
               name={field.name}
               onChange={handleChange}
@@ -7905,14 +7912,14 @@ function issueFields(lookups, editTarget, role, onAddVehicle) {
 
 const NEW_ISSUE_OPTION = { value: '__new_issue__', label: '+ Add New Issue…' };
 
-function scheduleFields(lookups, allHubs = [], isEdit = false, suggestOnly = false, status = null) {
+function scheduleFields(lookups, allHubs = [], isEdit = false, suggestOnly = false, status = null, lockVehicle = false) {
   const hubOptions = allHubs.map((hub) => ({ value: hub.name, label: hub.name }));
 
   // A Custodian's suggestion only needs what Admin must see: which vehicle,
   // what, roughly when, and why.
   const keep = suggestOnly ? ['vehicle_id', 'maintenance_type', 'scheduled_date', 'notes'] : null;
   const all = [
-    { label: 'Vehicle', name: 'vehicle_id', options: vehicleOptions(lookups), required: true, type: 'select', group: '1. Vehicle & maintenance' },
+    { label: 'Vehicle', name: 'vehicle_id', options: vehicleOptions(lookups), required: true, type: 'select', locked: lockVehicle, group: '1. Vehicle & maintenance' },
     { label: 'Maintenance Type', name: 'maintenance_type', options: lookups.maintenance_types, required: true, type: 'creatable-select', newItemLabel: 'maintenance type', catalogEndpoint: '/maintenance-types', group: '1. Vehicle & maintenance' },
     { label: 'Scheduled Date', name: 'scheduled_date', required: true, type: 'date', group: '2. Date & recurrence' },
     // Recurring PM: completing this schedule auto-creates the next at the chosen
@@ -13880,7 +13887,16 @@ function MechanicWorkOrderModule({
           </section>
         </>
       ) : (
-        <section className="panel operations-board work-order-board">
+        <>
+          <ModuleStatCards
+            totalLabel="Total"
+            total={archiveAllRows.length}
+            cards={WORK_TRACKER_STAT_CARDS}
+            counts={archiveCounts}
+            activeFilter={archiveBucketFilter}
+            onFilterChange={setArchiveBucketFilter}
+          />
+        <section className="panel operations-board work-order-board work-order-queue-board">
           <div className="operations-board-head">
             <div>
               <span className="operations-kicker">Service activity</span>
@@ -13895,17 +13911,10 @@ function MechanicWorkOrderModule({
               <LocalSearchInput value={archiveSearch} onChange={setArchiveSearch} placeholder="Search vehicle, plate, or ticket..." columnChooser={workOrderColumnChooser} />
             </div>
           </div>
-          <ModuleStatCards
-            totalLabel="Total"
-            total={archiveAllRows.length}
-            cards={WORK_TRACKER_STAT_CARDS}
-            counts={archiveCounts}
-            activeFilter={archiveBucketFilter}
-            onFilterChange={setArchiveBucketFilter}
-          />
           <div className="operations-board-note"><Icon name="alert" size={14} /> Items requiring your action are shown first.</div>
           <PaginatedTable columns={workOrderColumnChooser.visibleColumns} onReorderColumn={workOrderColumnChooser.reorderColumn} rows={archiveTicketCards} onRowClick={onViewTicket} emptyMessage="Nothing here yet — vehicles you repair will show up here with their current status." />
         </section>
+        </>
       )}
 
       {/* The old "My Assigned Maintenance Schedules" card section that used
