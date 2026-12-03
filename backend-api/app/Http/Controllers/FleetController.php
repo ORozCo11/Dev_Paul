@@ -249,7 +249,7 @@ class FleetController extends Controller
                 'ticketWorkOrders' => MaintenanceTicket::where(fn ($query) => $query->where('assigned_mechanic_id', $request->user()->id)
                         ->orWhereHas('subIssues', fn ($subs) => $subs->where('assigned_mechanic_id', $request->user()->id))
                         // the person named to receive and test a vehicle that went to an outside shop
-                        ->orWhereHas('subIssues', fn ($subs) => $subs->where('external_tester_id', $request->user()->id)->whereNotNull('external_sent_at')->where('status', 'Under Repair')))
+                        ->orWhereHas('subIssues', fn ($subs) => $subs->whereHas('externalWork', fn ($e) => $e->where('tester_id', $request->user()->id)->whereNotNull('sent_at'))->where('status', 'Under Repair')))
                     ->where('status', 'Active')
                     ->count(),
                 // Admin's queue of Custodian-proposed tickets awaiting
@@ -264,7 +264,7 @@ class FleetController extends Controller
                 // The Custodian's readiness to-do list: vehicles whose check is missing, expired or failed.
                 'vehiclesReadiness' => $user->hasRole('Custodian') ? count($readinessWatchList) : 0,
                 'salvage' => $user->hasRole('Admin')
-                    ? Vehicle::where('decommission_status', 'Proposed')->where('status', '!=', 'Decommissioned')->count()
+                    ? Vehicle::whereHas('decommission', fn ($d) => $d->where('status', 'Proposed'))->where('status', '!=', 'Decommissioned')->count()
                     : ($user->hasRole('Maintenance Personnel')
                         ? Vehicle::where('status', 'Decommissioned')->whereNull('salvage_completed_at')
                             ->whereNotIn('vehicle_id', \App\Models\SalvagePart::select('vehicle_id'))->count()
@@ -1258,7 +1258,7 @@ class FleetController extends Controller
 
         $sums = \App\Models\SalvagePart::selectRaw('vehicle_id, COUNT(*) as part_lines, SUM(quantity) as listed, SUM(quantity_available) as in_stock')->groupBy('vehicle_id')->get()->keyBy('vehicle_id');
 
-        return Vehicle::with('category')->where(fn ($q) => $q->whereIn('decommission_status', ['Proposed', 'Declined'])->orWhere('status', 'Decommissioned'))
+        return Vehicle::with('category')->where(fn ($q) => $q->whereHas('decommission', fn ($d) => $d->whereIn('status', ['Proposed', 'Declined']))->orWhere('status', 'Decommissioned'))
             ->get()->map(function (Vehicle $v) use ($sums) {
                 $approved = $v->status === 'Decommissioned';
 
@@ -1296,7 +1296,6 @@ class FleetController extends Controller
             'decommission_status' => 'Proposed',
             'decommission_proposal_reason' => $data['reason'],
             'decommission_proposed_by' => $request->user()->id,
-            'decommission_proposed_by_name' => $request->user()->name,
             'decommission_proposed_at' => now(),
             'decommission_decline_reason' => null,
             'decommission_declined_at' => null,
@@ -1305,14 +1304,14 @@ class FleetController extends Controller
         $this->log($request, 'Propose Decommission', 'Vehicle Management', $vehicle->vehicle_id, "Proposed decommissioning vehicle {$vehicle->vehicle_name}");
         $this->notifyAdmins('Decommission Proposed', "{$request->user()->name} proposes to decommission {$vehicle->vehicle_name} ({$vehicle->plate_number}): {$data['reason']}", 'decommission_proposed', $vehicle->barangay_id, ['vehicle_id' => $vehicle->vehicle_id]);
 
-        return response()->json($vehicle->fresh(['category']));
+        return response()->json($vehicle->fresh(['category'])->append('decommission_proposed_by_name'));
     }
 
     public function withdrawDecommissionProposal(Request $request, Vehicle $vehicle)
     {
         $this->requireAbility($request, 'vehicle.decommission_propose');
         abort_unless($vehicle->decommission_status === 'Proposed', 422, 'There is no pending decommission request for this vehicle.');
-        $vehicle->update(['decommission_status' => null, 'decommission_proposal_reason' => null, 'decommission_proposed_by' => null, 'decommission_proposed_by_name' => null, 'decommission_proposed_at' => null]);
+        $vehicle->update(['decommission_status' => null, 'decommission_proposal_reason' => null, 'decommission_proposed_by' => null, 'decommission_proposed_at' => null]);
         $this->history($vehicle, 'Decommission Withdrawn', "The decommission request for {$vehicle->vehicle_name} was withdrawn.", 'vehicles', $vehicle->vehicle_id, $request);
 
         return response()->json($vehicle->fresh(['category']));

@@ -17983,3 +17983,23 @@ html .row-actions-visible :is(button.icon-btn) { flex: 0 0 34px; width: 34px; he
 .panel-header-bar .inline-table-filters { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-left:auto; }
 .panel-header-bar .inline-table-filters > * { min-width:170px; }
 @media (max-width:767px){ .panel-header-bar .inline-table-filters { width:100%; margin-left:0; } .panel-header-bar .inline-table-filters > * { flex:1 1 100%; } }
+
+/* My Settings uses the same cards as the user view page; the password card spans the full width. */
+.user-view-dash .profile-password-card { grid-column: 1 / -1; }
+.user-view-dash .veh-card .profile-section-hint { margin: 0 0 12px; }
+.user-view-dash .profile-avatar-control { flex-shrink: 0; }
+
+/* Module stat cards share the dashboard card look. */
+.module-kpis { margin-bottom: 16px; }
+.module-kpis > button, .module-kpis > .module-kpi-static { align-items: center; }
+.module-kpis small { display: block; margin-top: 2px; font-size: 12px; font-weight: 400; color: var(--muted, #64748b); }
+.module-kpis > button { cursor: pointer; }
+.module-kpis > button:not(.is-active):hover { border-color: #93b4e5; }
+@media (max-width: 900px) { .module-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 520px) { .module-kpis { grid-template-columns: minmax(0, 1fr); } }
+.focus-kpis > .module-kpi-static { display: flex; gap: 12px; min-width: 0; padding: 18px; text-align: left; border: 1px solid var(--border, #e2e8f0); border-radius: 12px; background: var(--surface, #fff); box-shadow: 0 2px 5px #0f172a05; }
+.focus-kpis > .module-kpi-static > span:nth-child(2) { min-width: 0; flex: 1; font-size: 13px; font-weight: 600; }
+
+/* My Profile: one form, two buttons. */
+.profile-single-form .form-grid, .profile-single-form form { row-gap: 14px; }
+.user-view-dash .veh-card:has(.profile-single-form) { align-self: start; }

@@ -124,7 +124,7 @@ class ReturnToAdminTest extends TestCase
     {
         [$id, $sub, $url] = $this->approved('external');
         $this->assertSame($this->mechanic->id, (int) $sub->fresh()->external_tester_id);
-        TicketSubIssue::whereKey($sub->sub_issue_id)->update(['external_sent_at' => now()->subDay(), 'external_returned_at' => now()]);
+        TicketSubIssue::find($sub->sub_issue_id)->update(['external_sent_at' => now()->subDay(), 'external_returned_at' => now()]);
 
         // Only the named tester may test the returned job.
         Sanctum::actingAs($this->other, ['*']);

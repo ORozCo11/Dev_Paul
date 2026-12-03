@@ -1,4 +1,5 @@
 import SearchableSelect from './SearchableSelect';
+import LoadingOverlay from './LoadingOverlay';
 import { useEffect, useRef, useState } from 'react';
 import api from '../api/axios';
 import { openImpersonatedWorkspace, impersonationRootToken } from '../utils/impersonation';
@@ -66,7 +67,7 @@ function AccountCascade({ user, rootToken }) {
       switchingRef.current = false; setBusy(false);
     }
   };
-  return <div className="account-cascade" aria-label="Impersonation account controls">
+  return <div className="account-cascade" aria-label="Impersonation account controls">{busy && <LoadingOverlay />}
 <div className="account-selector">    <SearchableSelect aria-label="Impersonation barangay" placeholder={loading ? 'Loading barangays...' : 'Barangay'} value={selected.barangay} disabled={loading || busy} onChange={(event) => setSelection({ barangay: event.target.value, user: '' })}>
       {options(barangayAccounts, 'barangay_id', 'barangay_name', 'No barangay').map(([id, name]) => <option key={id} value={id}>{name}</option>)}
     </SearchableSelect></div>

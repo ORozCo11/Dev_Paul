@@ -35,7 +35,8 @@ function Login() {
   const [showPassword, setShowPassword] = useState(false);
 
   if (token && user) {
-    return <Navigate to={roleRoutes[user.role] ?? '/unauthorized'} replace />;
+    // Keep the same overlay up while the workspace opens, so there is no blank frame in between.
+    return <><LoadingOverlay /><Navigate to={roleRoutes[user.role] ?? '/unauthorized'} replace /></>;
   }
 
   const finishLogin = ({ user: authenticatedUser, access_token: accessToken }) => {
@@ -72,13 +73,14 @@ function Login() {
 
     try {
       const response = await api.post('/login', credentials);
+      // Stay in the loading state on success: this page unmounts as the workspace
+      // opens, so the one overlay carries straight through instead of flashing again.
       finishLogin(response.data);
     } catch (requestError) {
       setError(
         requestError.response?.data?.message ??
           'Unable to sign in. Please check your connection and try again.',
       );
-    } finally {
       setSubmitting(false);
     }
   };
@@ -147,12 +149,7 @@ function Login() {
           {error ? <p className="notice error" role="alert">{error}</p> : null}
 
           <button className="primary-button auth-submit-btn" disabled={submitting} type="submit">
-            {submitting ? (
-              <span className="btn-loading">
-                <span className="btn-spinner" aria-hidden="true" />
-                Signing in…
-              </span>
-            ) : 'Sign in'}
+            Sign in
           </button>
         </form>
 

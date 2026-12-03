@@ -168,7 +168,7 @@ class CatalogController extends Controller
 
         DB::transaction(function () use ($reason, $current, $newName) {
             DB::table('external_reasons')->where('id', $reason)->update(['name' => $newName]);
-            TicketSubIssue::withoutGlobalScopes()->where('external_reason', $current->name)->update(['external_reason' => $newName]);
+            \App\Models\TicketSubIssueExternalWork::where('reason', $current->name)->update(['reason' => $newName]);
         });
 
         return DB::table('external_reasons')->where('id', $reason)->first(['id', 'name']);
@@ -180,7 +180,7 @@ class CatalogController extends Controller
         $current = DB::table('external_reasons')->where('id', $reason)->first();
         abort_unless($current, 404);
         $this->abortIfInUse($current->name, [
-            'external repair' => TicketSubIssue::withoutGlobalScopes()->where('external_reason', $current->name)->count(),
+            'external repair' => \App\Models\TicketSubIssueExternalWork::where('reason', $current->name)->count(),
         ]);
         DB::table('external_reasons')->where('id', $reason)->delete();
 
@@ -299,7 +299,7 @@ class CatalogController extends Controller
 
         DB::transaction(function () use ($reportedPerson, $newName, $oldName) {
             $reportedPerson->update(['name' => $newName]);
-            TicketSubIssue::where('external_sent_by', $oldName)->update(['external_sent_by' => $newName]);
+            \App\Models\TicketSubIssueExternalWork::where('sent_by', $oldName)->update(['sent_by' => $newName]);
         });
 
         return $reportedPerson->fresh();
@@ -310,7 +310,7 @@ class CatalogController extends Controller
         $this->requireAbility($request, 'catalog.delete');
 
         $this->abortIfInUse($reportedPerson->name, [
-            'ticket' => TicketSubIssue::where('external_sent_by', $reportedPerson->name)->count(),
+            'ticket' => \App\Models\TicketSubIssueExternalWork::where('sent_by', $reportedPerson->name)->count(),
         ]);
 
         $reportedPerson->delete();

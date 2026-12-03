@@ -10,7 +10,8 @@ return new class extends Migration {
         Schema::table('maintenance_tickets', function (Blueprint $table) {
             $table->text('correction_reason')->nullable();
             $table->timestamp('correction_requested_at')->nullable();
-            $table->json('decision_history')->nullable();
+            // Normalized into ticket_decisions by 2026_12_04_000001; only add the column on an older schema.
+            if (! Schema::hasTable('ticket_decisions')) $table->json('decision_history')->nullable();
             $table->unsignedInteger('decision_revision')->default(0);
         });
     }
@@ -18,7 +19,7 @@ return new class extends Migration {
     public function down(): void
     {
         Schema::table('maintenance_tickets', function (Blueprint $table) {
-            $table->dropColumn(['correction_reason', 'correction_requested_at', 'decision_history', 'decision_revision']);
+            $table->dropColumn(array_values(array_filter(['correction_reason', 'correction_requested_at', 'decision_history', 'decision_revision'], fn ($c) => Schema::hasColumn('maintenance_tickets', $c))));
         });
     }
 };

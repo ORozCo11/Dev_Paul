@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Models\Concerns\ScopedThroughVehicle;
+use App\Models\Concerns\NormalizesColumns;
 use Illuminate\Database\Eloquent\Model;
 
 /**
@@ -13,6 +14,7 @@ use Illuminate\Database\Eloquent\Model;
  */
 class TicketSubIssue extends Model
 {
+    use NormalizesColumns;
     use ScopedThroughVehicle;
 
     protected $primaryKey = 'sub_issue_id';
@@ -142,9 +144,6 @@ class TicketSubIssue extends Model
     }
 
     protected $casts = [
-        'external_cycles' => 'array',
-        'work_history' => 'array',
-        'attachment_files' => 'array',
         'mechanic_assigned_at' => 'datetime',
         'reassigned_at' => 'datetime',
         'mechanic_tested_at' => 'datetime',
@@ -160,9 +159,7 @@ class TicketSubIssue extends Model
         'returned_to_admin_at' => 'datetime',
         'maintenance_cost'     => 'decimal:2',
         'external_estimated_cost' => 'decimal:2',
-        'functional_test'      => 'array',
         'test_attested'        => 'boolean',
-        'prior_mechanic_ids'   => 'array',
     ];
 
     public function ticket()
@@ -268,5 +265,57 @@ class TicketSubIssue extends Model
     public function isResolved(): bool
     {
         return in_array($this->status, ['Done', 'Deferred'], true);
+    }
+
+    protected function childTables(): array
+    {
+        return [
+            'prior_mechanic_ids' => ['table' => 'ticket_sub_issue_prior_mechanics', 'fk' => 'sub_issue_id', 'kind' => 'scalar', 'value' => 'mechanic_id', 'cast' => 'int'],
+            'functional_test' => ['table' => 'ticket_sub_issue_functional_tests', 'fk' => 'sub_issue_id', 'kind' => 'rows', 'columns' => ['item', 'passed'], 'casts' => ['passed' => 'bool']],
+            'attachment_files' => ['table' => 'ticket_sub_issue_attachments', 'fk' => 'sub_issue_id', 'kind' => 'rows', 'columns' => ['url', 'name', 'size', 'added_by', 'added_at'], 'casts' => ['size' => 'int']],
+            'external_cycles' => ['table' => 'ticket_sub_issue_external_cycles', 'fk' => 'sub_issue_id', 'kind' => 'rows', 'columns' => [
+                'external_vendor' => 'vendor', 'external_reason' => 'reason', 'external_work_scope' => 'work_scope', 'external_sent_at' => 'sent_at',
+                'external_returned_at' => 'returned_at', 'external_return_notes' => 'return_notes', 'external_actual_cost' => 'actual_cost',
+                'external_handled_by' => 'handled_by', 'external_received_by' => 'received_by', 'warranty_until' => 'warranty_until', 'verification_notes' => 'verification_notes',
+            ]],
+            'work_history' => [
+                'table' => 'ticket_sub_issue_events', 'fk' => 'sub_issue_id', 'kind' => 'rows',
+                'columns' => ['event' => 'event', 'user_id' => 'user_id', 'at' => 'occurred_at'],
+                'casts' => ['user_id' => 'int'],
+                'prepare' => fn ($row) => array_merge($row, ['occurred_at' => date('Y-m-d H:i:s', strtotime($row['occurred_at'] ?? 'now'))]),
+                'derive' => fn ($item, $row, $names) => ['event' => $item['event'], 'user_id' => $item['user_id'], 'name' => $names[$row->user_id] ?? '', 'at' => \Illuminate\Support\Carbon::parse($row->occurred_at)->toIso8601String(), 'details' => $item['details']],
+                'nested' => ['details' => ['table' => 'ticket_sub_issue_event_details', 'fk' => 'event_id', 'kind' => 'map', 'key' => 'detail_key', 'value' => 'detail_value', 'json' => true]],
+            ],
+        ];
+    }
+
+    protected function splitTables(): array
+    {
+        return [
+            'external_work' => ['table' => 'ticket_sub_issue_external_work', 'fk' => 'sub_issue_id', 'attributes' => [
+                'external_vendor' => 'vendor', 'external_reason' => 'reason', 'external_work_scope' => 'work_scope',
+                'external_shop_contact' => 'shop_contact', 'external_shop_address' => 'shop_address',
+                'external_sent_by' => 'sent_by', 'external_contact_person' => 'contact_person',
+                'external_estimated_cost' => 'estimated_cost', 'external_actual_cost' => 'actual_cost',
+                'warranty_until' => 'warranty_until', 'external_sent_at' => 'sent_at', 'external_expected_return' => 'expected_return',
+                'external_returned_at' => 'returned_at', 'external_return_notes' => 'return_notes',
+                'external_handled_by' => 'handled_by', 'external_received_by' => 'received_by', 'external_tester_id' => 'tester_id',
+            ]],
+            'part_review' => ['table' => 'ticket_sub_issue_part_reviews', 'fk' => 'sub_issue_id', 'attributes' => [
+                'part_missing' => 'part_missing', 'part_needed' => 'part_needed', 'cannibalization_status' => 'status',
+                'cannibalization_rejection_reason' => 'rejection_reason', 'cannibalization_reviewed_by' => 'reviewed_by',
+                'cannibalization_reviewed_at' => 'reviewed_at', 'cannibalization_issue_report_id' => 'issue_report_id',
+            ]],
+        ];
+    }
+
+    public function externalWork()
+    {
+        return $this->hasOne(TicketSubIssueExternalWork::class, 'sub_issue_id', 'sub_issue_id');
+    }
+
+    public function partReview()
+    {
+        return $this->hasOne(TicketSubIssuePartReview::class, 'sub_issue_id', 'sub_issue_id');
     }
 }

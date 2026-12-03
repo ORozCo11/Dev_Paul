@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Models\Concerns\ScopedThroughVehicle;
+use App\Models\Concerns\NormalizesColumns;
 use Illuminate\Database\Eloquent\Model;
 
 /**
@@ -12,6 +13,7 @@ use Illuminate\Database\Eloquent\Model;
  */
 class VehicleReadinessCheck extends Model
 {
+    use NormalizesColumns;
     use ScopedThroughVehicle;
 
     protected $primaryKey = 'readiness_check_id';
@@ -26,7 +28,6 @@ class VehicleReadinessCheck extends Model
     ];
 
     protected $casts = [
-        'checklist'   => 'array',
         'all_passed'  => 'boolean',
         'checked_at'  => 'datetime',
     ];
@@ -39,5 +40,10 @@ class VehicleReadinessCheck extends Model
     public function checkedBy()
     {
         return $this->belongsTo(User::class, 'checked_by');
+    }
+
+    protected function childTables(): array
+    {
+        return ['checklist' => ['table' => 'readiness_check_items', 'fk' => 'readiness_check_id', 'kind' => 'rows', 'columns' => ['item', 'passed'], 'casts' => ['passed' => 'bool']]];
     }
 }

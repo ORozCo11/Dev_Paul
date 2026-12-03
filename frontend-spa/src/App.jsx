@@ -5,6 +5,7 @@ import { lazy, Suspense, useContext } from 'react';
 import ManagedFileLinks from './components/ManagedFileLinks';
 import { AuthContext } from './context/AuthContextObject';
 import Login from './views/Login';
+import LoadingOverlay from './components/LoadingOverlay';
 const Privacy = lazy(() => import('./views/Privacy'));
 const Terms = lazy(() => import('./views/Terms'));
 const About = lazy(() => import('./views/About'));
@@ -41,7 +42,7 @@ function App() {
     <Router>
       <ManagedFileLinks />
       <ErrorBoundary>
-        <Suspense fallback={<main className="auth-page" role="status">Loading…</main>}>
+        <Suspense fallback={<LoadingOverlay />}>
         <Routes>
           <Route path="/login" element={<Login />} />
           <Route path="/privacy" element={<Privacy />} />

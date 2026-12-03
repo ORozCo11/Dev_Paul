@@ -1,6 +1,6 @@
 # ERD working source
 
-Baseline: 28 October 2026, working tree on `dev-paul` after `20449a7`. This is a logical relationship overview derived from Eloquent models, not an exhaustive physical database diagram. The physical schema is MySQL 8 `barangay_vms_db` (47 tables, 74 foreign keys); the [ERD](../VMS%20FINAL%20DEFENSE%20PREPARATION/ERD.svg) and [Schema-Reference.md](../VMS%20FINAL%20DEFENSE%20PREPARATION/Schema-Reference.md) in the defense folder are generated from it. Use migration definitions for enforced keys, nullable relations, unique constraints and cascade rules.
+Revision: 4 December 2026, branch `normalize-db`. Image versions: [VMS-ERD.png](Diagrams/VMS-ERD.png) / [SVG](Diagrams/VMS-ERD.svg). This is a logical relationship overview derived from Eloquent models, not an exhaustive physical database diagram. The physical schema is MySQL 8 `barangay_vms_db` (65 tables, 103 foreign keys, normalized to 3NF / BCNF); the [ERD](../VMS%20FINAL%20DEFENSE%20PREPARATION/ERD.svg) and [Schema-Reference.md](../VMS%20FINAL%20DEFENSE%20PREPARATION/Schema-Reference.md) in the defense folder are generated from it. Use migration definitions for enforced keys, nullable relations, unique constraints and cascade rules.
 
 ```mermaid
 erDiagram
@@ -53,3 +53,10 @@ erDiagram
 Supporting entities omitted from the core SVG include VehicleImport, CannibalizationRecord/CannibalizationPart, TicketArchiveLog, FaultCategory, MaintenanceType, ExternalReason, RecurrenceInterval, ManagedFile, Notification, ConcernReport and ReportedPerson. Keep them in a detailed physical ERD when that view is needed. Laravel token/infrastructure tables are separate from the domain overview.
 
 Sources: [models](../backend-api/app/Models), [migrations](../backend-api/database/migrations), [requirements mapping](Requirements-Traceability.md). Cardinality lines describe possible stored associations; workflow requirements such as at least one proposed work item are application rules.
+
+
+## Normalization update (4 December 2026)
+
+Repeating groups that were JSON columns are now child tables: `ticket_decisions` (+ `ticket_decision_details`), `ticket_sub_issue_events` (+ `_event_details`), `ticket_sub_issue_functional_tests`, `ticket_sub_issue_attachments`, `ticket_sub_issue_external_cycles`, `ticket_sub_issue_prior_mechanics`, `readiness_check_items`, `cannibalization_evidence`, `vehicle_custom_values`, `vehicle_type_field_options`, `vehicle_hub_aliases`.
+Sub-process columns moved to one-to-one tables keyed by the parent key: `ticket_sub_issue_external_work`, `ticket_sub_issue_part_reviews`, `vehicle_decommissions`, `ticket_custodian_reassignments`. See [VMS-Database-Normalization.docx](VMS-Database-Normalization.docx).
+Self-registration columns on `users` (`awaiting_staff_code`, `registration_*`) no longer exist; accounts are created by the Super Admin and Admin with temporary passwords.

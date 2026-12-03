@@ -41,7 +41,7 @@ class SalvageController extends Controller
 
         $sums = SalvagePart::selectRaw('vehicle_id, COUNT(*) as part_lines, SUM(quantity) as listed, SUM(quantity_available) as in_stock')->groupBy('vehicle_id')->get()->keyBy('vehicle_id');
 
-        return Vehicle::with('category')->where('status', 'Decommissioned')->orderByDesc('decommissioned_at')->get()->map(fn (Vehicle $vehicle) => [
+        return Vehicle::with('category')->where('status', 'Decommissioned')->get()->sortByDesc('decommissioned_at')->values()->map(fn (Vehicle $vehicle) => [
             'vehicle_id' => $vehicle->vehicle_id,
             'vehicle_name' => $vehicle->vehicle_name,
             'plate_number' => $vehicle->plate_number,

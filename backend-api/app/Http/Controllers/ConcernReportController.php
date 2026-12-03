@@ -2,8 +2,11 @@
 
 namespace App\Http\Controllers;
 
+use App\Mail\ConcernReplyMail;
 use App\Models\ConcernReport;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Validation\Rule;
 
 class ConcernReportController extends Controller
@@ -40,10 +43,38 @@ class ConcernReportController extends Controller
             $data['description'] = null;
         }
 
-        ConcernReport::create($data);
+        $report = ConcernReport::create($data);
+
+        $this->acknowledge($report);
 
         return response()->json([
             'message' => 'Thank you — your concern has been submitted and will be reviewed.',
         ], 201);
+    }
+
+    /**
+     * A reporter who left an e-mail address gets an automatic "we received it" reply right away.
+     * A mail failure must never lose the concern, so it is only logged; the Super Admin can still reply by hand.
+     */
+    private function acknowledge(ConcernReport $report): void
+    {
+        $email = trim((string) $report->reporter_contact);
+        if (! filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            return;
+        }
+        try {
+            $body = "Good day! Thank you for reaching out to the VMS Support Center.
+
+We have received your concern and our team will review the details you shared. We will let you know once it has been addressed.
+
+If you have more information that could help, just reply to this email.
+
+Thank you for helping keep VMS safe and reliable for every barangay.";
+            $sent = Mail::to($email)->send(new ConcernReplyMail($report, "We received your concern (Concern #{$report->id})", $body, false));
+            $report->update(['acknowledged_email_at' => now()]);
+            Log::info("Concern #{$report->id} acknowledged by e-mail to {$email}", ['message_id' => $sent?->getMessageId()]);
+        } catch (\Throwable $e) {
+            report($e);
+        }
     }
 }

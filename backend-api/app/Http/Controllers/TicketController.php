@@ -98,9 +98,9 @@ class TicketController extends Controller
                         ->orWhereHas('subIssues', fn ($q) => $q->where('assigned_mechanic_id', $user->id))
                         // Shop work that has been handed to the shop: the named shop tester receives it back and tests it.
                         // A tester the Admin has named sees the ticket right away (even before the vehicle is sent out); with no tester named, it appears once sent.
-                        ->orWhereHas('subIssues', fn ($q) => $q->where('external_tester_id', $user->id))
-                        ->orWhereHas('subIssues', fn ($q) => $q->where('repair_type', 'external')->whereNull('assigned_mechanic_id')->whereNull('external_tester_id')
-                            ->where('status', 'Under Repair')->whereNotNull('external_sent_at'));
+                        ->orWhereHas('subIssues', fn ($q) => $q->whereHas('externalWork', fn ($e) => $e->where('tester_id', $user->id)))
+                        ->orWhereHas('subIssues', fn ($q) => $q->where('repair_type', 'external')->whereNull('assigned_mechanic_id')->whereDoesntHave('externalWork', fn ($e) => $e->whereNotNull('tester_id'))
+                            ->where('status', 'Under Repair')->whereHas('externalWork', fn ($e) => $e->whereNotNull('sent_at')));
                 }
             });
         }
@@ -190,7 +190,7 @@ class TicketController extends Controller
                 ->select(['vehicle_id', 'vehicle_name', 'plate_number', 'status', 'condition', 'photo_url', 'brand', 'model', 'category_id', 'current_location'])
                 ->withExists(['tickets as at_external_shop' => fn ($tickets) => $tickets
                     ->whereIn('status', ['Active', 'For Verification'])
-                    ->whereHas('subIssues', fn ($items) => $items->whereNotNull('external_sent_at')->whereNull('external_returned_at'))])
+                    ->whereHas('subIssues', fn ($items) => $items->whereHas('externalWork', fn ($e) => $e->whereNotNull('sent_at')->whereNull('returned_at')))])
                 ->orderBy('vehicle_name')
                 ->get(),
             // User carries no global scope — filter by barangay by hand,
@@ -2661,10 +2661,10 @@ class TicketController extends Controller
             && ((int) $ticket->assigned_mechanic_id === (int) $user->id
                 || $ticket->subIssues()->where('assigned_mechanic_id', $user->id)->exists()
                 // The named shop tester keeps the ticket for good (like an assigned mechanic does), including after testing it.
-                || $ticket->subIssues()->where('external_tester_id', $user->id)->exists()
+                || $ticket->subIssues()->whereHas('externalWork', fn ($e) => $e->where('tester_id', $user->id))->exists()
                 // No tester named yet: any Maintenance Personnel sees unfinished shop work once it has been sent out.
-                || $ticket->subIssues()->where('repair_type', 'external')->whereNull('assigned_mechanic_id')->whereNull('external_tester_id')
-                    ->where('status', 'Under Repair')->whereNotNull('external_sent_at')->exists());
+                || $ticket->subIssues()->where('repair_type', 'external')->whereNull('assigned_mechanic_id')->whereDoesntHave('externalWork', fn ($e) => $e->whereNotNull('tester_id'))
+                    ->where('status', 'Under Repair')->whereHas('externalWork', fn ($e) => $e->whereNotNull('sent_at'))->exists());
     }
 
     /** After a reassignment: whoever lost access keeps their notices, but they no longer link to a ticket they cannot open. */

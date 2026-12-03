@@ -43,4 +43,23 @@ class ConcernContactAndEmailLogTest extends TestCase
         $this->postJson("/api/superadmin/barangays/{$a->id}/admin", ['name' => 'Precious Dignos', 'email' => 'p1@example.test'])->assertCreated();
         $this->postJson("/api/superadmin/barangays/{$b->id}/admin", ['name' => ' precious dignos ', 'email' => 'p2@example.test'])->assertUnprocessable();
     }
+
+    public function test_a_reporter_with_an_email_gets_an_automatic_acknowledgement(): void
+    {
+        \Illuminate\Support\Facades\Mail::fake();
+        $this->postJson('/api/concern-reports', ['concern_type' => 'Other', 'description' => 'QA', 'reporter_contact' => 'resident@example.com'])->assertCreated();
+        \Illuminate\Support\Facades\Mail::assertSent(\App\Mail\ConcernReplyMail::class, fn ($m) => $m->hasTo('resident@example.com'));
+        $this->assertNotNull(ConcernReport::first()->acknowledged_email_at);
+
+        $this->postJson('/api/concern-reports', ['concern_type' => 'Other', 'description' => 'QA', 'reporter_contact' => '09171234567'])->assertCreated();
+        \Illuminate\Support\Facades\Mail::assertSentCount(1);
+    }
+
+    public function test_a_mail_failure_does_not_lose_the_concern(): void
+    {
+        \Illuminate\Support\Facades\Mail::shouldReceive('to')->andThrow(new \RuntimeException('smtp down'));
+        $this->postJson('/api/concern-reports', ['concern_type' => 'Other', 'description' => 'QA', 'reporter_contact' => 'resident@example.com'])->assertCreated();
+        $this->assertSame(1, ConcernReport::count());
+        $this->assertNull(ConcernReport::first()->acknowledged_email_at);
+    }
 }

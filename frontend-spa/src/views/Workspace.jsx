@@ -1,3 +1,4 @@
+import '../components/RoleDashboard.css';
 import PaginationControls from '../components/PaginationControls';
 import { parseTimestamp, scheduleStage, scheduleIsOverdue, relatedRecordLabel } from '../utils/qaWorkflow';
 import ThemeToggle from '../components/ThemeToggle';
@@ -508,7 +509,7 @@ function Workspace() {
     || (editMaintenanceId && 'Update Maintenance Record')
     || (maintenanceProfileId && 'Maintenance Record')
     || (isNewUserPage && 'Add User')
-    || (editUserId && 'Update User')
+    || (editUserId && 'User Profile')
     || (viewUserId && 'User Profile')
     || (logRepairsTicketId && 'Record Repair Work')
     || (isProfilePage && 'My Profile')
@@ -2463,7 +2464,7 @@ function Workspace() {
   const categoryColumnDefs = (() => categoryColumns((row) => navigate(`${roleRoutes[user.role]}/categories/${row.category_id}/edit`), deleteRecord, canDo(user, 'vehicle_type.edit') || canDo(user, 'vehicle_type.delete')))();
   const categoryColumnChooser = useColumnChooser('vms_category_columns_s2', categoryColumnDefs, ['id', 'description']);
 
-  const userColumnDefs = (() => userColumns((row) => navigate(`${roleRoutes[user.role]}/users/${row.id}/edit`), toggleUserActive, user.id, resendUserCredentials, (row) => navigate(`${roleRoutes[user.role]}/users/${row.id}`)))();
+  const userColumnDefs = (() => userColumns((row) => navigate(`${roleRoutes[user.role]}/users/${row.id}/edit`), toggleUserActive, user.id, resendUserCredentials, (row) => navigate(row.id === user.id ? `${roleRoutes[user.role]}/profile` : `${roleRoutes[user.role]}/users/${row.id}${canDo(user, 'user.edit') ? '/edit' : ''}`)))();
   const userColumnChooser = useColumnChooser('vms_user_columns_s2', userColumnDefs, ['id', 'phone']);
 
   const locationColumnChooser = useColumnChooser('vms_location_columns_s2', locationTableColumns, ['id', 'plate', 'address_area', 'updated_by', 'time']);
@@ -5596,85 +5597,81 @@ function ProfilePage({ user, onBack, setNotice, refreshUser, onDirty }) {
     }
   };
 
-  const updateDetails = async (payload) => {
+  // One form, one Save: contact details always; the password only when the three password fields are filled in.
+  const profileFormFields = useMemo(() => [
+    ...profileFields().map((field) => ({ ...field, group: 'Contact details' })),
+    ...passwordFields.map((field) => ({ ...field, required: false, group: 'Change password (optional)' })),
+  ], []);
+  const profileInitialValues = useMemo(() => ({ name: user.name, email: user.email, phone: user.phone }), [user.name, user.email, user.phone]);
+  const save = async (payload) => {
     setNotice(null);
-    try {
-      await sendPayload('put', '/profile', payload);
-      await refreshUser();
-      setNotice({ type: 'success', text: 'Profile updated.' });
-    } catch (error) {
-      showError(error, setNotice);
+    const passwordKeys = ['old_password', 'new_password', 'new_password_confirmation'];
+    const typed = passwordKeys.filter((key) => String(payload[key] ?? '').length > 0);
+    if (typed.length && typed.length < passwordKeys.length) {
+      setNotice({ type: 'error', text: 'To change your password, fill in the old, new and confirm fields. Otherwise leave all three empty.' });
+      return;
     }
-  };
-
-  const updatePassword = async (payload) => {
-    setNotice(null);
     try {
-      await api.put('/profile/password', cleanPayload(payload));
-      setNotice({ type: 'success', text: 'Password updated.' });
+      await sendPayload('put', '/profile', { name: payload.name, email: payload.email, phone: payload.phone });
+      if (typed.length) await api.put('/profile/password', cleanPayload(Object.fromEntries(passwordKeys.map((key) => [key, payload[key]]))));
+      await refreshUser();
+      setNotice({ type: 'success', text: typed.length ? 'Profile and password updated.' : 'Profile updated.' });
     } catch (error) {
       showError(error, setNotice);
     }
   };
 
   return (
-    <ModulePanel description="Your account details and password.">
-      <div className="profile-page">
-        <div className="profile-hero">
-          <div className="profile-avatar-control" aria-busy={uploadingPhoto}>
-            <div className="profile-hero-avatar">
-              {user.photo_url
-                ? <img src={resolvePhotoUrl(user.photo_url)} alt={user.name} />
-                : <span>{initials}</span>}
-            </div>
-            <input ref={photoInputRef} type="file" accept="image/*" hidden onChange={updatePhoto} disabled={uploadingPhoto} aria-label="Choose profile photo" />
-            <button
-              className="profile-photo-button"
-              type="button"
-              aria-label={uploadingPhoto ? 'Uploading profile photo' : 'Change profile photo'}
-              title={uploadingPhoto ? 'Uploading profile photo...' : 'Change profile photo'}
-              disabled={uploadingPhoto}
-              onClick={() => photoInputRef.current?.click()}
-            >
-              <Icon name="camera" size={17} />
-            </button>
-            {uploadingPhoto && <span className="profile-photo-progress" role="status">Uploading...</span>}
-          </div>
-          <div className="profile-hero-info">
-            <h2>{user.name}</h2>
-            <p className="muted">{user.email}</p>
-            <div className="profile-hero-roles">{roles.map((r) => <StatusBadge key={r} value={r} />)}</div>
-          </div>
+    <ModulePanel description="User account profile and contact details.">
+      <div className="vehicle-profile-header">
+        <div className="vehicle-profile-identity">
+          <span className="ticket-detail-id">User ID #{user.id}</span>
+          <h3 className="ticket-detail-title">{user.name}</h3>
         </div>
+      </div>
 
-        <section className="profile-section" aria-label="Edit profile details">
-          <h4 className="profile-section-title"><Icon name="edit" size={15} /> Edit Details</h4>
-          <p className="muted profile-section-hint">Keep your contact information up to date.</p>
-          <div className="form-grid-2col user-form-grid">
-            <SmartForm
-              fields={profileFields()}
-              initialValues={{ name: user.name, email: user.email, phone: user.phone }}
-              key="profile-details"
-              onCancel={onBack}
-              onSubmit={updateDetails}
-              onValuesChange={() => onDirty?.()}
-              submitLabel="Save Changes"
-              title=""
-            />
+      <div className="user-view-dash">
+        <section className="veh-card">
+          <div className="veh-card-head"><Icon name="clipboard" size={16} /><h4>User Information</h4></div>
+          <div className="user-view-body">
+            <div className="profile-avatar-control" aria-busy={uploadingPhoto}>
+              <div className="user-view-avatar profile-hero-avatar">
+                {user.photo_url
+                  ? <img src={resolvePhotoUrl(user.photo_url)} alt={user.name} />
+                  : <span>{initials}</span>}
+              </div>
+              <input ref={photoInputRef} type="file" accept="image/*" hidden onChange={updatePhoto} disabled={uploadingPhoto} aria-label="Choose profile photo" />
+              <button
+                className="profile-photo-button"
+                type="button"
+                aria-label={uploadingPhoto ? 'Uploading profile photo' : 'Change profile photo'}
+                title={uploadingPhoto ? 'Uploading profile photo...' : 'Change profile photo'}
+                disabled={uploadingPhoto}
+                onClick={() => photoInputRef.current?.click()}
+              >
+                <Icon name="camera" size={17} />
+              </button>
+              {uploadingPhoto && <span className="profile-photo-progress" role="status">Uploading...</span>}
+            </div>
+            <dl className="veh-kv">
+              <div><dt>Full Name</dt><dd>{user.name}</dd></div>
+              <div><dt>Role</dt><dd>{roles.join(', ')}</dd></div>
+              <div><dt>Account Status</dt><dd><StatusBadge value={user.is_active === false ? 'Inactive' : 'Active'} /></dd></div>
+            </dl>
           </div>
         </section>
 
-        <section className="profile-section" aria-label="Change password">
-          <h4 className="profile-section-title"><Icon name="key" size={15} /> Change Password</h4>
-          <p className="muted profile-section-hint">Use a strong password you don't reuse on other sites.</p>
-          <div className="profile-form">
+        <section className="veh-card" aria-label="Edit profile">
+          <div className="veh-card-head"><Icon name="key" size={16} /><h4>Contact &amp; Login</h4></div>
+          <div className="form-grid-2col user-form-grid profile-single-form">
             <SmartForm
-              fields={passwordFields}
-              key="profile-password"
+              fields={profileFormFields}
+              initialValues={profileInitialValues}
+              key="profile-details"
               onCancel={onBack}
-              onSubmit={updatePassword}
+              onSubmit={save}
               onValuesChange={() => onDirty?.()}
-              submitLabel="Update Password"
+              submitLabel="Save Changes"
               title=""
             />
           </div>
@@ -8188,68 +8185,37 @@ const WORK_TRACKER_STAT_CARDS = [
 // `cards` is [{ key, label, icon, bg, color }]; `counts` maps key -> number;
 // clicking a card toggles `activeFilter` via `onFilterChange`.
 function ModuleStatCards({ totalLabel = 'Total', total, cards: allCards, counts, activeFilter, onFilterChange, gridClassName = '', readOnly = false }) {
+  // Same card as the dashboard: icon tile, label, big number, small note and an arrow.
   // At most four cards in a row (the total plus three): the rest stay available in the page's Status filter.
   const cards = allCards.slice(0, 3);
-  if (readOnly) return (
-    <section className={`metric-grid stat-one-line ${gridClassName}`} aria-label="Status summary" style={{ '--stat-cols': cards.length + 1 }}>
-      {[{ key: 'total', label: totalLabel, icon: 'grid', bg: '#dbeafe', color: '#1d4ed8' }, ...cards].map(({ key, label, icon, bg, color }) => (
-        <div key={key} className="metric-card metric-card-iconic ticket-summary-metric" style={{ '--accent': color }}>
-          <span className="metric-card-icon" style={{ background: bg, color }}><Icon name={icon} size={18} /></span>
-          <div className="metric-card-body"><span>{label}</span><strong>{key === 'total' ? total : counts[key] ?? 0}</strong></div>
-        </div>
-      ))}
-    </section>
-  );
   const isFilterMulti = Array.isArray(activeFilter);
   const isTotalActive = isFilterMulti ? activeFilter.length === 0 : !activeFilter;
+  const all = [{ key: 'total', label: totalLabel, icon: 'grid', bg: '#dbeafe', color: '#1d4ed8' }, ...cards];
   return (
-    <section className={`metric-grid stat-one-line${gridClassName ? ` ${gridClassName}` : ''}`} aria-label="Status summary" style={{ '--stat-cols': cards.length + 1 }}>
-      <button
-        type="button"
-        className={`metric-card metric-card-iconic stat-filter-card${isTotalActive ? ' is-active' : ''}`}
-        style={{
-          cursor: 'pointer',
-          '--accent': '#1d4ed8',
-          boxShadow: isTotalActive ? '0 0 0 2px #2563eb' : undefined,
-        }}
-        onClick={() => onFilterChange(isFilterMulti ? [] : '')}
-        title={`Show all ${totalLabel.replace(/^Total\s*/i, '') || 'items'}`.trim()}
-      >
-        <span className="metric-card-icon is-total">
-          <Icon name="grid" size={18} />
-        </span>
-        <div className="metric-card-body">
-          <span>{totalLabel}</span>
-          <strong>{total}</strong>
-        </div>
-      </button>
-      {cards.map(({ key, label, icon, bg, color }) => {
-        // activeFilter is a plain string in some modules (a dedicated
-        // single-purpose bucket filter) and an array in others (the shared
-        // filter state now that FilterBar's dropdowns are multi-select) —
-        // support both without forcing every caller to convert.
-        const isMulti = Array.isArray(activeFilter);
-        const isActive = isMulti ? (activeFilter.length === 1 && activeFilter[0] === key) : activeFilter === key;
+    <section className={`focus-kpis module-kpis stat-one-line${gridClassName ? ` ${gridClassName}` : ''}`} aria-label="Status summary" style={{ '--kpi-count': all.length }}>
+      {all.map(({ key, label, icon, bg, color }) => {
+        const isTotal = key === 'total';
+        const value = isTotal ? total : counts[key] ?? 0;
+        const isActive = isTotal ? isTotalActive : (isFilterMulti ? (activeFilter.length === 1 && activeFilter[0] === key) : activeFilter === key);
+        const note = isTotal ? 'All records' : `of ${total}`;
+        const body = (
+          <>
+            <span className="focus-kpi-icon" style={isTotal ? undefined : { background: bg, color }}><Icon name={icon} size={19} /></span>
+            <span>{label}<strong>{value}</strong><small>{note}</small></span>
+            {!readOnly && <Icon name="chevronRight" size={14} />}
+          </>
+        );
+        if (readOnly) return <div key={key} className="module-kpi-static">{body}</div>;
         return (
           <button
             key={key}
             type="button"
-            className={`metric-card metric-card-iconic stat-filter-card${isActive ? ' is-active' : ''}`}
-            style={{
-              cursor: 'pointer',
-              '--accent': color,
-              boxShadow: isActive ? `0 0 0 2px ${color}` : undefined,
-            }}
-            onClick={() => onFilterChange(isActive ? (isMulti ? [] : '') : (isMulti ? [key] : key))}
-            title={`Filter: ${label}`}
+            className={isActive ? 'is-active' : undefined}
+            style={isActive ? { borderColor: isTotal ? '#2563eb' : color, boxShadow: `0 0 0 2px ${isTotal ? '#2563eb' : color}` } : undefined}
+            onClick={() => (isTotal ? onFilterChange(isFilterMulti ? [] : '') : onFilterChange(isActive ? (isFilterMulti ? [] : '') : (isFilterMulti ? [key] : key)))}
+            title={isTotal ? `Show all ${totalLabel.replace(/^Total\s*/i, '') || 'items'}`.trim() : `Filter: ${label}`}
           >
-            <span className="metric-card-icon" style={{ background: bg, color }}>
-              <Icon name={icon} size={18} />
-            </span>
-            <div className="metric-card-body">
-              <span>{label}</span>
-              <strong>{counts[key] ?? 0}</strong>
-            </div>
+            {body}
           </button>
         );
       })}
@@ -8278,14 +8244,6 @@ function readinessWhy(row) {
   return lapsed > 0 ? `Check expired ${lapsed} day${lapsed === 1 ? '' : 's'} ago` : 'Check no longer valid (something changed)';
 }
 
-// What would make a not-ready vehicle ready again.
-function readinessUnblocks(row) {
-  if (row.missing_parts?.length) return 'Put the part back and mark it restored.';
-  if (row.open_ticket_id) return `Finish Ticket #${row.open_ticket_number ?? row.open_ticket_id}; the Custodian verifies it.`;
-  if (row.condition === 'Needs Repair') return 'Propose a repair ticket for the problem.';
-  return 'Confirm it on the Readiness Check page.';
-}
-
 function vehicleColumns(user, onEdit, deleteRecord, restoreRecord, filterStatus, onViewTicket, onReadinessCheck, view = 'all', onDecommission = null, extra = {}) {
   // Only the columns a reader needs. No photo here — it shows on the vehicle's own profile.
   const columns = [
@@ -8311,10 +8269,6 @@ function vehicleColumns(user, onEdit, deleteRecord, restoreRecord, filterStatus,
   } else if (view === 'notready') {
     columns.push(
       { key: 'reason', label: 'Reason not ready', render: (row) => (row.not_ready_reason ?? '-') },
-      { key: 'unblocks', label: 'What makes it ready', render: (row) => readinessUnblocks(row) },
-      { key: 'ticket', label: 'Ticket', className: 'cell-center', render: (row) => (row.open_ticket_id && onViewTicket
-        ? <button className="readiness-text-btn is-blocked is-ticket" type="button" onClick={(e) => { e.stopPropagation(); onViewTicket({ ticket_id: row.open_ticket_id }); }}>Ticket #{row.open_ticket_number ?? row.open_ticket_id}</button>
-        : '-') },
     );
   } else if (view === 'ready') {
     // Every row here is ready, so availability would only repeat the page: show who confirmed it and how long it holds.
@@ -8480,7 +8434,6 @@ function userColumns(onEdit, onToggleActive, currentUserId, onResend, onView) {
       render: (row) => (
         <div className="row-actions">
           <button className="btn-view-action icon-btn" onClick={(e) => { e.stopPropagation(); onView(row); }} type="button" title="View profile" aria-label="View profile"><Icon name="eye" size={14} /></button>
-          <button className="btn-edit-action icon-btn" onClick={() => onEdit(row)} type="button" title="Edit" aria-label="Edit"><Icon name="edit" size={14} /></button>
           {/* Fixed slots: a row without a button keeps its place, so the icons line up down the column. */}
           {row.id !== currentUserId && !(Array.isArray(row.roles) ? row.roles.includes('Admin') : row.role === 'Admin') ? (
             <button className="btn-edit-action icon-btn" onClick={() => onResend(row)} type="button" title="Send new temporary password" aria-label="Send new temporary password"><Icon name="mail" size={14} /></button>

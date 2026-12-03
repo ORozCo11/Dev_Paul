@@ -5,10 +5,12 @@ namespace App\Models;
 use App\Models\Concerns\HasBarangayNumber;
 
 use App\Models\Concerns\ScopedThroughVehicle;
+use App\Models\Concerns\NormalizesColumns;
 use Illuminate\Database\Eloquent\Model;
 
 class MaintenanceTicket extends Model
 {
+    use NormalizesColumns;
     use ScopedThroughVehicle;
     use HasBarangayNumber;
 
@@ -63,7 +65,6 @@ class MaintenanceTicket extends Model
     protected $casts = [
         'correction_requested_at' => 'datetime',
         'custodian_reassigned_at' => 'datetime',
-        'decision_history' => 'array',
         'decision_revision' => 'integer',
         'assigned_at'         => 'datetime',
         'down_since'          => 'datetime',
@@ -215,5 +216,31 @@ class MaintenanceTicket extends Model
     public function unresolvedSubIssues()
     {
         return $this->subIssues->reject(fn (TicketSubIssue $s) => $s->isResolved());
+    }
+
+    protected function childTables(): array
+    {
+        return ['decision_history' => [
+            'table' => 'ticket_decisions', 'fk' => 'ticket_id', 'kind' => 'rows',
+            'columns' => ['event' => 'event', 'user_id' => 'user_id', 'at' => 'decided_at'],
+            'casts' => ['user_id' => 'int'],
+            'prepare' => fn ($row) => array_merge($row, ['decided_at' => date('Y-m-d H:i:s', strtotime($row['decided_at'] ?? 'now'))]),
+            'derive' => fn ($item, $row, $names) => ['event' => $item['event'], 'user_id' => $item['user_id'], 'name' => $names[$row->user_id] ?? '', 'at' => \Illuminate\Support\Carbon::parse($row->decided_at)->toIso8601String(), 'details' => $item['details']],
+            'nested' => ['details' => ['table' => 'ticket_decision_details', 'fk' => 'decision_id', 'kind' => 'map', 'key' => 'detail_key', 'value' => 'detail_value', 'json' => true]],
+        ]];
+    }
+
+    protected function splitTables(): array
+    {
+        return [
+            'custodian_reassignment' => ['table' => 'ticket_custodian_reassignments', 'fk' => 'ticket_id', 'attributes' => [
+                'custodian_reassigned_at' => 'reassigned_at', 'custodian_reassign_reason' => 'reason', 'custodian_reassigned_by_name' => 'reassigned_by_name',
+            ]],
+        ];
+    }
+
+    public function custodianReassignment()
+    {
+        return $this->hasOne(TicketCustodianReassignment::class, 'ticket_id', 'ticket_id');
     }
 }

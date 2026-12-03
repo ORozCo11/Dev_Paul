@@ -16,6 +16,7 @@ import { AdminConfirmDialog, AdminFilterField, AdminManagementCard, LocalSearchI
 import { ActivityLogTab, ChangeEmailDrawer, CreateAdminDrawer, CredentialsDialog, PlatformOverview, ReplaceAdminDrawer, UsersTab } from './SuperAdminPanels';
 import { AuthContext } from '../context/AuthContextObject';
 import SupportCenterTab from './SupportCenterTab';
+import LoadingOverlay from '../components/LoadingOverlay';
 
 
 // Kept separate from every other role's landing route — a Super Admin never
@@ -555,7 +556,7 @@ export default function SuperAdminWorkspace() {
             {!validRoute ? (
               <div className="sa-management-card"><p role="alert">Page not found. <button type="button" className="ghost-button" onClick={() => navigateTab('dashboard')}>Back to Platform Overview</button></p></div>
             ) : loading && !['activity', 'settings'].includes(activeTab) ? (
-              <p className="muted" role="status">Loading platform data…</p>
+              <LoadingOverlay />
             ) : loadError ? (
               <div className="sa-management-card"><p className="sa-load-error" role="alert">Data for this page could not be loaded. <button type="button" className="ghost-button" onClick={() => loadAll()}>Retry</button></p></div>
             ) : activeTab === 'dashboard' ? (

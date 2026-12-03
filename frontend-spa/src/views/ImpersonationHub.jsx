@@ -24,6 +24,6 @@ export default function ImpersonationHub() {
     });
     return () => { current = false; };
   }, [user]);
-  if (!error) return <LoadingOverlay label="Opening your Admin workspace..." />;
+  if (!error) return <LoadingOverlay />;
   return <main className="auth-page"><section className="auth-card"><h1>Unable to open the default workspace</h1><p role="alert">{error}</p><button type="button" className="primary-button" onClick={() => window.location.reload()}>Retry</button><ImpersonationPicker user={user} /></section></main>;
 }

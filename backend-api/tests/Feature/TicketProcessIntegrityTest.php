@@ -241,7 +241,9 @@ class TicketProcessIntegrityTest extends TestCase
         $this->assertSame(1,Vehicle::count());
         $this->assertSame(1,VehicleMaintenanceRecord::count());
         $migration->up();
-        $this->assertTrue(\Illuminate\Support\Facades\Schema::hasColumn('ticket_sub_issues','external_cycles'));
+        // External cycles now live in their own table (normalized), so the JSON column is not re-added.
+        $this->assertTrue(\Illuminate\Support\Facades\Schema::hasTable('ticket_sub_issue_external_cycles'));
+        $this->assertFalse(\Illuminate\Support\Facades\Schema::hasColumn('ticket_sub_issues','external_cycles'));
         $this->assertSame(1,Vehicle::count());
         $this->assertSame(1,VehicleMaintenanceRecord::count());
     }

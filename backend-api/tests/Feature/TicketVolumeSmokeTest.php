@@ -31,10 +31,11 @@ class TicketVolumeSmokeTest extends TestCase
 
     /**
      * Max queries for one /api/tickets listing, independent of ticket count.
-     * Measured at 13 for both 50 and 100 tickets (2026-10-20); the headroom
+     * Measured at 13 for both 50 and 100 tickets (2026-10-20), 24 after normalization (2026-12-04:
+     * child tables are batch-loaded, still the same for 50 and 100); the headroom
      * absorbs a new eager load or two, not a per-ticket query.
      */
-    private const LIST_QUERY_BUDGET = 20;
+    private const LIST_QUERY_BUDGET = 30;
 
     private User $admin;
     private User $custodianA;

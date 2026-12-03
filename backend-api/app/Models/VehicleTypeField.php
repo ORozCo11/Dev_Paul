@@ -2,10 +2,12 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\NormalizesColumns;
 use Illuminate\Database\Eloquent\Model;
 
 class VehicleTypeField extends Model
 {
+    use NormalizesColumns;
     public const TYPES = ['text', 'number', 'dropdown', 'date', 'yes_no'];
 
     protected $primaryKey = 'field_id';
@@ -15,7 +17,6 @@ class VehicleTypeField extends Model
     protected $casts = [
         'is_required' => 'boolean',
         'is_active' => 'boolean',
-        'options' => 'array',
     ];
 
     /**
@@ -45,5 +46,10 @@ class VehicleTypeField extends Model
     public function category()
     {
         return $this->belongsTo(VehicleCategory::class, 'category_id', 'category_id');
+    }
+
+    protected function childTables(): array
+    {
+        return ['options' => ['table' => 'vehicle_type_field_options', 'fk' => 'field_id', 'kind' => 'scalar', 'value' => 'option_value']];
     }
 }

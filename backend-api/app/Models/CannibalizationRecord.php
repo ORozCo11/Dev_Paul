@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Models\Concerns\ScopedThroughVehicle;
+use App\Models\Concerns\NormalizesColumns;
 use Illuminate\Database\Eloquent\Model;
 
 /**
@@ -11,6 +12,7 @@ use Illuminate\Database\Eloquent\Model;
  */
 class CannibalizationRecord extends Model
 {
+    use NormalizesColumns;
     use ScopedThroughVehicle;
 
     protected $primaryKey = 'cannibalization_id';
@@ -24,7 +26,6 @@ class CannibalizationRecord extends Model
     protected $casts = [
         'removed_at' => 'datetime',
         'transferred_at' => 'datetime',
-        'evidence_urls' => 'array',
     ];
 
     protected static function vehicleRelationPath(): string
@@ -56,5 +57,10 @@ class CannibalizationRecord extends Model
     public function parts()
     {
         return $this->hasMany(CannibalizationPart::class, 'cannibalization_id', 'cannibalization_id');
+    }
+
+    protected function childTables(): array
+    {
+        return ['evidence_urls' => ['table' => 'cannibalization_evidence', 'fk' => 'cannibalization_id', 'kind' => 'scalar', 'value' => 'url']];
     }
 }

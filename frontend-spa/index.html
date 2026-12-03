@@ -7,7 +7,13 @@
     <title>vms</title>
   </head>
   <body>
-    <div id="root"></div>
+    <style>
+      /* Same look as the app's loading overlay, so a full page reload (for example when opening an
+         impersonated workspace) shows one continuous loading card instead of a white flash. */
+      .boot-splash{position:fixed;inset:0;display:grid;place-items:center;background:rgba(0,0,0,.4);cursor:progress}
+      .boot-splash div{display:flex;align-items:center;justify-content:center;min-width:168px;min-height:68px;box-sizing:border-box;padding:12px 24px;border-radius:10px;background:#fff;color:#1f2937;font:12px/1.4 system-ui,sans-serif;box-shadow:0 12px 32px rgba(15,23,42,.18)}
+    </style>
+    <div id="root"><div class="boot-splash" role="status"><div>Loading...</div></div></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

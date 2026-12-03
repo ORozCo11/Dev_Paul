@@ -10,7 +10,7 @@ export const ProtectedRoute = ({ children, allowedRoles }) => {
 
   // Pause rendering while checking for an existing browser session token
   if (loading) {
-    return <LoadingOverlay label="Verifying your session..." />;
+    return <LoadingOverlay />;
   }
 
   // If not logged in, redirect them immediately back to the main login portal

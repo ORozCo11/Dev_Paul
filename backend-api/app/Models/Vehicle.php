@@ -5,10 +5,12 @@ namespace App\Models;
 use App\Models\Concerns\HasBarangayNumber;
 
 use App\Models\Concerns\BelongsToBarangay;
+use App\Models\Concerns\NormalizesColumns;
 use Illuminate\Database\Eloquent\Model;
 
 class Vehicle extends Model
 {
+    use NormalizesColumns;
     use BelongsToBarangay;
     use HasBarangayNumber;
 
@@ -54,7 +56,6 @@ class Vehicle extends Model
         'decommission_status',
         'decommission_proposal_reason',
         'decommission_proposed_by',
-        'decommission_proposed_by_name',
         'decommission_proposed_at',
         'decommission_decline_reason',
         'decommission_declined_at',
@@ -72,7 +73,6 @@ class Vehicle extends Model
 
     protected $casts = [
         'readiness_invalidated_at' => 'datetime',
-        'custom_values' => 'array',
         'archived_at' => 'datetime',
         'decommissioned_at' => 'datetime',
         // Serialize as a plain Y-m-d string so it binds directly to a
@@ -134,5 +134,33 @@ class Vehicle extends Model
     public function documents()
     {
         return $this->hasMany(VehicleDocument::class, 'vehicle_id', 'vehicle_id');
+    }
+
+    protected function childTables(): array
+    {
+        return ['custom_values' => ['table' => 'vehicle_custom_values', 'fk' => 'vehicle_id', 'kind' => 'map', 'key' => 'field_key', 'value' => 'field_value']];
+    }
+
+    protected function splitTables(): array
+    {
+        return [
+            'decommission' => ['table' => 'vehicle_decommissions', 'fk' => 'vehicle_id', 'attributes' => [
+                'decommission_status' => 'status', 'decommission_reason' => 'reason', 'decommissioned_by' => 'decommissioned_by',
+                'decommissioned_at' => 'decommissioned_at', 'decommission_proposal_reason' => 'proposal_reason',
+                'decommission_proposed_by' => 'proposed_by', 'decommission_proposed_at' => 'proposed_at',
+                'decommission_decline_reason' => 'decline_reason', 'decommission_declined_at' => 'declined_at',
+            ]],
+        ];
+    }
+
+    public function decommission()
+    {
+        return $this->hasOne(VehicleDecommission::class, 'vehicle_id', 'vehicle_id');
+    }
+
+    /** The proposer's name is not stored; it is read from the account that proposed it. */
+    public function getDecommissionProposedByNameAttribute(): ?string
+    {
+        return $this->decommission_proposed_by ? User::find($this->decommission_proposed_by)?->name : null;
     }
 }
