@@ -83,9 +83,12 @@ export default function Support() {
 
   const handleChange = (e) => {
     const { name, value } = e.target;
-    const nextValue = name === 'reporter_contact' && /^\+?\d[\d\s-]*$/.test(value)
-      ? value.replace(/\D/g, '').slice(0, 11)
-      : value;
+    // A phone number is kept to digits (09XXXXXXXXX); a +63 prefix becomes 0.
+    const toLocalPhone = (raw) => {
+      const digits = raw.replace(/\D/g, '');
+      return (raw.trim().startsWith('+') && digits.startsWith('63') ? `0${digits.slice(2)}` : digits).slice(0, 11);
+    };
+    const nextValue = name === 'reporter_contact' && /^\+?\d[\d\s-]*$/.test(value) ? toLocalPhone(value) : value;
     setForm((current) => ({ ...current, [name]: nextValue }));
   };
 
