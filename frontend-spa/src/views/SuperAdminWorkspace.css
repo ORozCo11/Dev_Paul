@@ -122,7 +122,7 @@ html:root[data-theme] .superadmin-shell .sa-table .sa-group-row th { padding:9px
 .superadmin-shell .sa-identity strong { font-size:14px; }
 .superadmin-shell .sa-identity > div > span, .superadmin-shell .sa-stacked > span:not(.status-badge) { color:var(--sa-muted); font-size:12px; line-height:1.5; overflow-wrap:anywhere; }
 .superadmin-shell .sa-warning { display:flex; gap:4px; align-items:center; color:#b45309 !important; }
-.superadmin-shell .sa-date-cell { min-width:130px; max-width:170px; font-variant-numeric:tabular-nums; }
+.superadmin-shell .sa-date-cell { min-width:190px; max-width:210px; white-space:nowrap; font-variant-numeric:tabular-nums; }
 .superadmin-shell .sa-truncate { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; margin:0; line-height:1.5; overflow-wrap:anywhere; }
 .superadmin-shell .sa-description-cell { max-width:300px; min-width:180px; }
 .superadmin-shell .sa-log-details { max-width:400px; min-width:240px; }

@@ -83,7 +83,10 @@ export default function Support() {
 
   const handleChange = (e) => {
     const { name, value } = e.target;
-    setForm((current) => ({ ...current, [name]: value }));
+    const nextValue = name === 'reporter_contact' && /^\+?\d[\d\s-]*$/.test(value)
+      ? value.replace(/\D/g, '').slice(0, 11)
+      : value;
+    setForm((current) => ({ ...current, [name]: nextValue }));
   };
 
   const handleSubmit = async (e) => {
@@ -177,7 +180,7 @@ export default function Support() {
             <label className="auth-field">
               <span>Email or phone (optional)</span>
               <div className="auth-input-wrapper auth-input-plain">
-                <input type="text" name="reporter_contact" value={form.reporter_contact} onChange={handleChange} maxLength={255} placeholder="name@email.com or 09XXXXXXXXX" />
+                <input type="text" name="reporter_contact" value={form.reporter_contact} onChange={handleChange} maxLength={255} inputMode="email" placeholder="name@email.com or 09XXXXXXXXX" />
               </div>
             </label>
 
