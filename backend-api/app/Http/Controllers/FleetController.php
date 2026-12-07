@@ -248,8 +248,11 @@ class FleetController extends Controller
                 // hands (a two-sub-issue ticket is one work order, not two).
                 'ticketWorkOrders' => MaintenanceTicket::where(fn ($query) => $query->where('assigned_mechanic_id', $request->user()->id)
                         ->orWhereHas('subIssues', fn ($subs) => $subs->where('assigned_mechanic_id', $request->user()->id))
-                        // the person named to receive and test a vehicle that went to an outside shop
-                        ->orWhereHas('subIssues', fn ($subs) => $subs->whereHas('externalWork', fn ($e) => $e->where('tester_id', $request->user()->id)->whereNotNull('sent_at'))->where('status', 'Under Repair')))
+                        // Outside-shop work the mechanic tests: the same rule as the My Tasks list. A named tester sees it from
+                        // the moment they are named; unnamed shop work counts once the vehicle has been sent out.
+                        ->orWhereHas('subIssues', fn ($subs) => $subs->where('repair_type', 'external')->whereNull('assigned_mechanic_id')->where('status', 'Under Repair')
+                            ->whereHas('externalWork', fn ($e) => $e->where('tester_id', $request->user()->id)
+                                ->orWhere(fn ($unnamed) => $unnamed->whereNull('tester_id')->whereNotNull('sent_at')))))
                     ->where('status', 'Active')
                     ->count(),
                 // Admin's queue of Custodian-proposed tickets awaiting

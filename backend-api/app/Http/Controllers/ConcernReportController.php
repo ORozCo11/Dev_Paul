@@ -4,6 +4,8 @@ namespace App\Http\Controllers;
 
 use App\Mail\ConcernReplyMail;
 use App\Models\ConcernReport;
+use App\Models\Notification;
+use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
@@ -46,10 +48,58 @@ class ConcernReportController extends Controller
         $report = ConcernReport::create($data);
 
         $this->acknowledge($report);
+        $this->notifySuperAdmins($report);
 
         return response()->json([
             'message' => 'Thank you — your concern has been submitted and will be reviewed.',
         ], 201);
+    }
+
+    /**
+     * Every active Super Admin is told a new concern arrived: an in-app notification (bell) and a plain e-mail.
+     * Like the reporter's reply, a failure here is only logged, because it must never lose the concern.
+     */
+    private function notifySuperAdmins(ConcernReport $report): void
+    {
+        try {
+            $admins = User::havingRole('Super Admin')->where('is_active', true)->get();
+            $where = collect([$report->barangay_name, $report->city_name, $report->province_name])->filter()->implode(', ') ?: 'location not given';
+            $summary = "{$report->concern_type} ({$where})".($report->reporter_name ? ", from {$report->reporter_name}" : '');
+
+            foreach ($admins as $admin) {
+                try {
+                    Notification::create([
+                        'user_id' => $admin->id,
+                        'title' => "New concern #{$report->id}",
+                        'message' => $summary,
+                        'type' => 'concern_reported',
+                    ]);
+                } catch (\Throwable $e) {
+                    report($e);
+                }
+                if (filter_var($admin->email, FILTER_VALIDATE_EMAIL)) {
+                    try {
+                        $lines = [
+                            "A new concern was submitted through the public Support Center.",
+                            "",
+                            "Concern: #{$report->id} · {$report->concern_type}",
+                            "Location: {$where}",
+                            "Reporter: ".($report->reporter_name ?: 'Anonymous').($report->reporter_contact ? " ({$report->reporter_contact})" : ''),
+                        ];
+                        if ($report->description) {
+                            $lines[] = "Details: {$report->description}";
+                        }
+                        $lines[] = "";
+                        $lines[] = "Review it under Support Center in your Super Admin workspace.";
+                        Mail::raw(implode("\n", $lines), fn ($message) => $message->to($admin->email)->subject("New concern #{$report->id}: {$report->concern_type}"));
+                    } catch (\Throwable $e) {
+                        report($e);
+                    }
+                }
+            }
+        } catch (\Throwable $e) {
+            report($e);
+        }
     }
 
     /**

@@ -359,3 +359,7 @@ html:root[data-theme] .superadmin-shell .table-shell.sa-table :is(th, td) { whit
 .superadmin-shell .sa-tip { display:inline-flex; cursor:not-allowed; }
 .superadmin-shell .sa-tip > button:not(:disabled) { cursor:pointer; }
 .superadmin-shell .sa-tip > button:disabled { pointer-events:none; }
+
+/* The success card must not swallow clicks: View, Resolve and the other row buttons keep working while it shows. */
+.superadmin-shell .sa-celebration { pointer-events:none; }
+.superadmin-shell .sa-celebration-card { pointer-events:auto; cursor:pointer; }

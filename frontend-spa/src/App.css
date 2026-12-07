@@ -18003,3 +18003,74 @@ html .row-actions-visible :is(button.icon-btn) { flex: 0 0 34px; width: 34px; he
 /* My Profile: one form, two buttons. */
 .profile-single-form .form-grid, .profile-single-form form { row-gap: 14px; }
 .user-view-dash .veh-card:has(.profile-single-form) { align-self: start; }
+
+/* Vehicle Profile > Status: keep the card short; long titles truncate, extra work opens in a modal. */
+.vehicle-profile-work-dd { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; }
+.vehicle-profile-work-dd .vehicle-profile-ticket-link { min-width: 0; flex: 1 1 auto; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; display: inline-block; }
+.vehicle-profile-show-more { flex: 0 0 auto; border: 0; background: none; color: #1d4ed8; font: inherit; font-size: .8rem; font-weight: 700; cursor: pointer; padding: 0; white-space: nowrap; }
+.vehicle-profile-show-more:hover { text-decoration: underline; }
+.vehicle-work-modal-body { padding: 4px 4px 12px; max-height: 60vh; overflow: auto; }
+.vehicle-work-modal-body h4 { margin: 14px 0 8px; font-size: .9rem; }
+.vehicle-work-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.vehicle-work-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 10px; border: 1px solid var(--border, #e2e8f0); border-radius: 8px; }
+.vehicle-work-list .vehicle-profile-ticket-link { white-space: normal; text-align: left; }
+.vehicle-work-text { min-width: 0; overflow-wrap: anywhere; }
+
+/* View tabs (List View / Recent Activities): no focus shadow or ring when clicked. */
+.view-tabs button:focus, .view-tabs button:active, .view-tabs button:focus-visible { outline: none; box-shadow: none; }
+
+/* Scheduled Services > Next Step: plain, evenly aligned text (no pill), colored by urgency. */
+.schedule-next-text { display: block; max-width: 280px; margin: 0 auto; text-align: center; font-size: .82rem; font-weight: 600; line-height: 1.35; color: #475569; }
+.schedule-next-text.is-approved { color: #166534; }
+.schedule-next-text.is-today { color: #92400e; }
+.schedule-next-text.is-overdue { color: #b91c1c; }
+.schedule-next-text.is-pending { color: #9a3412; }
+.schedule-next-text.is-job { color: #1d4ed8; }
+:root[data-theme="dark"] .schedule-next-text { color: #cbd5e1; }
+:root[data-theme="dark"] .schedule-next-text.is-approved { color: #86efac; }
+:root[data-theme="dark"] .schedule-next-text.is-today { color: #fcd34d; }
+:root[data-theme="dark"] .schedule-next-text.is-overdue { color: #fca5a5; }
+:root[data-theme="dark"] .schedule-next-text.is-pending { color: #fdba74; }
+:root[data-theme="dark"] .schedule-next-text.is-job { color: #93c5fd; }
+
+/* Maintenance Schedule Details (sd6): vehicle profile on the left, schedule details on the right. */
+.sd6 { display: grid; grid-template-columns: minmax(220px, 300px) minmax(0, 1fr); gap: 28px; align-items: start; }
+.sd6-vehicle { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.sd6-photo { display: grid; place-items: center; width: 100%; aspect-ratio: 4 / 3; padding: 0; overflow: hidden; border: 1px solid var(--border, #dbe5f3); border-radius: 12px; background: var(--surface-muted, #f1f5f9); color: #94a3b8; cursor: pointer; }
+.sd6-photo:disabled { cursor: default; }
+.sd6-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.sd6-vehicle-name { display: flex; flex-direction: column; gap: 2px; }
+.sd6-vehicle-name strong { font-size: 1.05rem; }
+.sd6-vehicle-name span { color: var(--text-muted, #64748b); font-size: .9rem; }
+.sd6-facts { margin: 0; border-top: 1px solid var(--border, #e2e8f0); }
+.sd6-facts > div { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--border, #e2e8f0); font-size: .88rem; }
+.sd6-facts dt { color: var(--text-muted, #64748b); }
+.sd6-facts dd { margin: 0; font-weight: 600; text-align: right; overflow-wrap: anywhere; }
+.sd6-details { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.sd6-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.sd6-head h2 { margin: 0 0 2px; font-size: 1.5rem; line-height: 1.2; }
+.sd6-head p { margin: 0; color: var(--text-muted, #64748b); font-size: .9rem; }
+.sd6-next { margin: 0; font-size: .92rem; color: #475569; }
+.sd6-next.is-approved { color: #166534; }
+.sd6-next.is-today { color: #92400e; }
+.sd6-next.is-overdue { color: #b91c1c; }
+.sd6-next.is-pending { color: #9a3412; }
+.sd6-next.is-job { color: #1d4ed8; }
+.sd6-list { margin: 0; border-top: 1px solid var(--border, #e2e8f0); }
+.sd6-list > div { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 16px; padding: 12px 0; border-bottom: 1px solid var(--border, #e2e8f0); }
+.sd6-list dt { margin: 0; color: var(--text-muted, #64748b); font-size: .88rem; }
+.sd6-list dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.sd6-list > div.is-alert dd { color: #b91c1c; }
+.sd6-notes { font-weight: 400 !important; white-space: pre-wrap; }
+.sd6-actions { display: flex; justify-content: flex-end; padding-top: 4px; }
+.sd6-actions .sch-card-actions { justify-content: flex-end; }
+:root[data-theme="dark"] .sd6-next { color: #cbd5e1; }
+:root[data-theme="dark"] .sd6-photo { background: #1e293b; border-color: #334155; }
+@media (max-width: 800px) { .sd6 { grid-template-columns: minmax(0, 1fr); gap: 20px; } .sd6-list > div { grid-template-columns: minmax(0, 1fr); gap: 2px; } .sd6-actions, .sd6-actions .sch-card-actions { justify-content: stretch; } }
+
+/* A form modal already shows its error inline, so hide the matching page toast instead of showing it twice. */
+body:has(.modal-overlay .notice.error) .toast-notice.error { display: none; }
+
+/* Form side card: a vehicle without a photo shows a placeholder block instead of nothing. */
+.form-context-photo.is-placeholder { display: grid; place-items: center; margin: 14px 14px 0; padding: 0; min-height: 140px; border: 1px solid var(--border, #dbe5f3); border-radius: 10px; background: var(--surface-muted, #f1f5f9); color: #94a3b8; }
+:root[data-theme="dark"] .form-context-photo.is-placeholder { background: #1e293b; border-color: #334155; }

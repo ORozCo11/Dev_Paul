@@ -72,6 +72,8 @@ const modulesByRole = {
       ['tickets', 'Repair Tickets'],
       ['schedules', 'Scheduled Services'],
       ['maintenance', 'Records'],
+      // Right after Maintenance: the Admin approves or declines decommission proposals here.
+      ['salvage', 'Decommission Requests'],
     ] },
     { section: 'Administration', icon: 'key', items: [
       ['users', 'Users'],
@@ -79,7 +81,6 @@ const modulesByRole = {
     ] },
     { section: 'Reference', icon: 'list', items: [
       ['categories', 'Vehicle Types'],
-      ['salvage', 'Salvage Inventory'],
       ['logs', 'Activity Log'],
     ] },
   ],
@@ -2320,11 +2321,14 @@ function Workspace() {
   const maintenanceRecordStats = useMemo(() => countByValues(completedMaintenanceRows, maintenanceSourceBucket, ['In-House Repair', 'External Shop', 'Scheduled Maintenance']), [completedMaintenanceRows]);
 
   const workOrderStats = useMemo(() => {
-    const tickets = (records.ticketWorkOrders ?? []).filter((t) => (
-      ['Active', 'For Verification', 'Closed'].includes(t.status) && (t.sub_issues ?? []).some((si) => hasRole(user, 'Admin') || si.assigned_mechanic_id === user.id)
-    ));
-    const count = (status) => tickets.filter((t) => t.status === status).length;
-    return { total: tickets.length, Pending: count('Active'), Submitted: count('For Verification'), Completed: count('Closed') };
+    // Same rows the list shows (including outside-shop work this mechanic tests), one per ticket.
+    const byTicket = new Map();
+    flattenSubIssueRows(records.ticketWorkOrders, hasRole(user, 'Admin') ? null : user.id, hasRole(user, 'Maintenance Personnel'))
+      .filter((r) => ['Active', 'For Verification', 'Closed'].includes(r.ticket_status))
+      .forEach((r) => byTicket.set(r.ticket_id, r.ticket_status));
+    const statuses = [...byTicket.values()];
+    const count = (status) => statuses.filter((st) => st === status).length;
+    return { total: statuses.length, Pending: count('Active'), Submitted: count('For Verification'), Completed: count('Closed') };
   }, [records.ticketWorkOrders, user]);
 
   const verificationStats = useMemo(() => {
@@ -2577,7 +2581,7 @@ function Workspace() {
   const maintenanceStatusColumnChooser = useColumnChooser('vms_maintenance_status_columns_s2', maintenanceStatusColumnDefsWithNote, ['id', 'plate']);
 
   const scheduleColumnDefs = (() => scheduleColumns((row) => navigate(`${roleRoutes[user.role]}/schedules/${row.schedule_id}/edit`), deleteRecord, user, (row) => navigate(`${roleRoutes[user.role]}/maintenance/${row.resulting_maintenance_id}`), restoreRecord, setReassignScheduleTarget, openTicketProfile, approveSchedule, setDeclineScheduleTarget, recordScheduleWork, (row) => navigate(`${roleRoutes[user.role]}/schedules/${row.schedule_id}`)))();
-  const scheduleColumnChooser = useColumnChooser('vms_schedule_columns_s2', scheduleColumnDefs, ['id', 'plate', 'time', 'repeat', 'location']);
+  const scheduleColumnChooser = useColumnChooser('vms_schedule_columns_s3', scheduleColumnDefs, ['id', 'plate', 'time', 'repeat', 'location']);
 
   const historyColumnsWithNote = [
     ...withNoteColumn(historyColumns, (r) => r.description, { label: 'Description', width: '24%' }),
@@ -7662,11 +7666,12 @@ function FormPage({ description, onBack, fields, initialValues, onSubmit, submit
   const vehicleInfoCard = vehicle ? (
     <section className="veh-card">
       <div className="veh-card-head"><Icon name={vehicleIconName(vehicle.category?.domain)} size={16} /><h4>Selected Vehicle</h4></div>
-      {vehicle.photo_url && (
-        <div className="form-context-photo">
-          <img src={resolvePhotoUrl(vehicle.photo_url)} alt={vehicle.vehicle_name} />
-        </div>
-      )}
+      {/* Always shown: a vehicle without a photo gets a placeholder, so every form has the same vehicle profile. */}
+      <div className={`form-context-photo${vehicle.photo_url ? '' : ' is-placeholder'}`}>
+        {vehicle.photo_url
+          ? <img src={resolvePhotoUrl(vehicle.photo_url)} alt={vehicle.vehicle_name} />
+          : <Icon name="vehicle" size={56} />}
+      </div>
       <dl className="veh-kv">
         <div><dt>Vehicle</dt><dd>{vehicle.vehicle_name}</dd></div>
         <div><dt>{plateFieldLabel(vehicle.category?.domain)}</dt><dd>{vehicle.plate_number}</dd></div>
@@ -8287,7 +8292,7 @@ function vehicleColumns(user, onEdit, deleteRecord, restoreRecord, filterStatus,
         className: 'cell-center',
         render: (row) => (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'center' }}>
-            <StatusBadge value={vehicleConditionLabel(row)} />
+            <StatusBadge value={vehicleConditionLabel(row)} />
             {/* Every sub-issue is resolved, only Close Ticket is left. */}
             {row.awaiting_closure && (
               <span
@@ -9230,7 +9235,7 @@ function scheduleColumns(onEdit, deleteRecord, currentUser, onViewRecord, restor
           {isScheduleOverdue(row)
             ? <span className="status-badge overdue" title={`The scheduled date (${formatDate(row.scheduled_date)}) has passed and no job has started`}>Overdue · {scheduleDaysLate(row)} day{scheduleDaysLate(row) === 1 ? '' : 's'}</span>
             : <TicketStatusBadge value={row.status} />}
-          {(() => { const next = scheduleNextLine(row, currentUser?.role); return next ? <small className={`schedule-next-line${next.warn ? ' is-warn' : ''}${next.tone ? ` is-${next.tone}` : ''}`}>{next.text}</small> : null; })()}
+          {/* The "what happens next" note now has its own Next Step column (next to this one). */}
           {/* Traceability — the schedule row only ever showed "Completed" as
               a label with nothing to verify it against. This shows what the
               linked Maintenance Record actually reached: still awaiting
@@ -9272,6 +9277,17 @@ function scheduleColumns(onEdit, deleteRecord, currentUser, onViewRecord, restor
           )}
         </span>
       ),
+    },
+    {
+      key: 'next_step',
+      label: 'Next Step',
+      className: 'cell-center',
+      render: (row) => {
+        const next = scheduleNextLine(row, currentUser?.role);
+        return next
+          ? <span className={`schedule-next-text${next.tone ? ` is-${next.tone}` : ''}`}>{next.text}</span>
+          : <span className="muted">-</span>;
+      },
     },
     {
       key: 'action',
@@ -9342,35 +9358,58 @@ function MaintenanceScheduleDetailPage({ row, currentUser, ...actions }) {
           ? 'The scheduled work is complete. The linked maintenance record is waiting for custodian verification.'
           : row.status === 'Completed'
             ? completedRecord ? 'The scheduled service and its verification are complete.' : 'The scheduled maintenance is marked complete.'
-            : 'Review the service details, assignment, and location below.';
+            : '';
+  // The same "what happens next" text the table shows in its Next Step column, so both views say one thing.
+  const next = scheduleNextLine(row, currentUser?.role);
+  const nextText = next?.text ?? statusMessage;
+  const vehicleFacts = [
+    ['Type', row.vehicle?.category?.category_name],
+    ['Brand and model', [row.vehicle?.brand, row.vehicle?.model].filter(Boolean).join(' ')],
+    ['Year', row.vehicle?.year_model],
+    ['Color', row.vehicle?.vehicle_color],
+    ['Capacity', row.vehicle?.capacity],
+    ['Fuel', row.vehicle?.fuel_type],
+    ['Availability', row.vehicle?.status],
+    ['Condition', row.vehicle?.condition],
+  ].filter(([, value]) => value !== undefined && value !== null && value !== '');
   return (
     <ModulePanel>
-      <div className="maintenance-schedule-detail sd2">
-        <div className="sd2-grid">
-          <button className="sd2-photo" type="button" disabled={!actions.onViewVehicle || !row.vehicle} onClick={() => actions.onViewVehicle?.(row.vehicle)} aria-label={row.vehicle ? `Open ${row.vehicle.vehicle_name}` : 'Vehicle'}>
-            {row.vehicle?.photo_url ? <img src={resolvePhotoUrl(row.vehicle.photo_url)} alt={row.vehicle.vehicle_name} /> : <Icon name="vehicle" size={64} />}
+      <div className="maintenance-schedule-detail sd6">
+        <aside className="sd6-vehicle">
+          <button type="button" className="sd6-photo" disabled={!actions.onViewVehicle || !row.vehicle} onClick={() => actions.onViewVehicle?.(row.vehicle)} aria-label={row.vehicle ? `Open ${row.vehicle.vehicle_name}` : 'Vehicle'}>
+            {row.vehicle?.photo_url ? <img src={resolvePhotoUrl(row.vehicle.photo_url)} alt={row.vehicle.vehicle_name} /> : <Icon name="vehicle" size={52} />}
           </button>
-          <section className="sd2-info">
-            <header className="sd2-head">
-              <div>
-                <h2>{row.maintenance_type}</h2>
-                <p>{row.vehicle?.vehicle_name || 'Vehicle not assigned'}{row.vehicle?.plate_number ? ` · ${row.vehicle.plate_number}` : ''} · Schedule #{recordNumber(row, 'schedule_id')}</p>
-              </div>
-              {overdue ? <span className="status-badge overdue">Overdue · {scheduleDaysLate(row)} day{scheduleDaysLate(row) === 1 ? '' : 's'}</span> : <TicketStatusBadge value={row.status} />}
-            </header>
-            <dl className="sd2-facts">
-              <div className={overdue ? 'is-alert' : ''}><dt>Date</dt><dd>{dateLabel}</dd></div>
-              <div><dt>Repeats</dt><dd>{recurrence}</dd></div>
-              <div><dt>Mechanic</dt><dd>{row.assigned_to_user?.name ? <AssignedPersonnelNames people={[{ ...row.assigned_to_user, role: 'Maintenance Personnel' }]} /> : <span className="muted">Unassigned</span>}</dd></div>
-              <div><dt>Location</dt><dd>{row.service_location || <span className="muted">Not set</span>}</dd></div>
+          <div className="sd6-vehicle-name">
+            <strong>{row.vehicle?.vehicle_name || 'Vehicle not assigned'}</strong>
+            {row.vehicle?.plate_number && <span>{row.vehicle.plate_number}</span>}
+          </div>
+          {vehicleFacts.length > 0 && (
+            <dl className="sd6-facts">
+              {vehicleFacts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
             </dl>
-            {row.notes && <section className="schedule-detail-notes sd2-notes"><div className="schedule-detail-section-heading"><div><span className="schedule-detail-kicker">Additional details</span><h3>Schedule notes</h3></div></div><p>{row.notes}</p></section>}
-            {row.status === 'Declined' && row.decline_reason && <section className="schedule-detail-notes is-declined"><div className="schedule-detail-section-heading"><div><span className="schedule-detail-kicker">Review outcome</span><h3>Decline reason</h3></div></div><p>{row.decline_reason}</p></section>}
-            <p className="sd2-status-line">{statusMessage}</p>
-            {row.status === 'Completed' && completedRecord && <div className={`schedule-detail-verification${completedRecord.progress_status === 'Completed' ? ' is-done' : ''}`}><span>{completedRecord.progress_status === 'Completed' ? 'Verification complete' : 'Record awaiting verification'}</span><strong>{completedRecord.date_completed ? formatDate(completedRecord.date_completed) : completedRecord.progress_status}</strong></div>}
-            <div className="sd2-actions"><MaintenanceScheduleActions row={row} currentUser={currentUser} {...actions} /></div>
-          </section>
-        </div>
+          )}
+        </aside>
+
+        <section className="sd6-details">
+          <header className="sd6-head">
+            <div>
+              <h2>{row.maintenance_type}</h2>
+              <p>Schedule #{recordNumber(row, 'schedule_id')}</p>
+            </div>
+            {overdue ? <span className="status-badge overdue">Overdue · {scheduleDaysLate(row)} day{scheduleDaysLate(row) === 1 ? '' : 's'}</span> : <TicketStatusBadge value={row.status} />}
+          </header>
+          {nextText && <p className={`sd6-next${next?.tone ? ` is-${next.tone}` : ''}`}><strong>Next step:</strong> {nextText}</p>}
+          <dl className="sd6-list">
+            <div className={overdue ? 'is-alert' : ''}><dt>Date</dt><dd>{dateLabel}</dd></div>
+            <div><dt>Repeats</dt><dd>{recurrence}</dd></div>
+            <div><dt>Mechanic</dt><dd>{row.assigned_to_user?.name ? <AssignedPersonnelNames people={[{ ...row.assigned_to_user, role: 'Maintenance Personnel' }]} /> : <span className="muted">Unassigned</span>}</dd></div>
+            <div><dt>Location</dt><dd>{row.service_location || <span className="muted">Not set</span>}</dd></div>
+            {row.status === 'Declined' && row.decline_reason && <div><dt>Decline reason</dt><dd>{row.decline_reason}</dd></div>}
+            {row.notes && <div><dt>Notes</dt><dd className="sd6-notes">{row.notes}</dd></div>}
+          </dl>
+          {row.status === 'Completed' && completedRecord && <div className={`schedule-detail-verification${completedRecord.progress_status === 'Completed' ? ' is-done' : ''}`}><span>{completedRecord.progress_status === 'Completed' ? 'Verification complete' : 'Record awaiting verification'}</span><strong>{completedRecord.date_completed ? formatDate(completedRecord.date_completed) : completedRecord.progress_status}</strong></div>}
+          <footer className="sd6-actions"><MaintenanceScheduleActions row={row} currentUser={currentUser} {...actions} /></footer>
+        </section>
       </div>
     </ModulePanel>
   );
@@ -9386,7 +9425,11 @@ function MaintenanceScheduleActions({ iconOnly = false, row, currentUser, onEdit
   return (
     <div className="sch-card-actions">
       {onStopRepeat && row.recurrence_months && ['Pending Approval', 'Scheduled'].includes(row.status) && canDo(currentUser, 'schedule.stop_repeat') && <button className={actionClass('is-warning')} onClick={() => onStopRepeat(row)} type="button" title="Stop repeating" aria-label="Stop repeating"><Icon name="ban" size={14} />{!iconOnly && <span>Stop repeating</span>}</button>}
-      {canRecordWork && <button className={iconOnly ? 'icon-btn btn-view-action' : actionClass('is-success')} onClick={() => onRecordWork(row)} type="button" title="Open work order" aria-label="Open work order"><Icon name="wrench" size={iconOnly ? 16 : 14} />{!iconOnly && <span>Open work order</span>}</button>}
+      {canRecordWork && (() => {
+        // Before the schedule has become a job, this starts it; afterwards it opens the job to log the repair.
+        const label = row.resulting_ticket_id ? 'Record Repair Work' : 'Start Job';
+        return <button className={iconOnly ? 'icon-btn btn-view-action' : actionClass('is-success')} onClick={() => onRecordWork(row)} type="button" title={label} aria-label={label}><Icon name="wrench" size={iconOnly ? 16 : 14} />{!iconOnly && <span>{label}</span>}</button>;
+      })()}
       {becameTicket && <button className={actionClass('is-ticket')} onClick={() => onViewTicket({ ticket_id: row.resulting_ticket_id })} type="button" aria-label={`View Ticket #${ticketNumber(row.resulting_ticket ?? { ticket_id: row.resulting_ticket_id })}`} title={`This schedule became Ticket #${ticketNumber(row.resulting_ticket ?? { ticket_id: row.resulting_ticket_id })} — open it`}><Icon name="ticket" size={14} />{!iconOnly && <span>Ticket #{ticketNumber(row.resulting_ticket ?? { ticket_id: row.resulting_ticket_id })}</span>}</button>}
       {row.status === 'Completed' && row.resulting_maintenance_id && onViewRecord && <button className={actionClass('is-record')} onClick={() => onViewRecord(row)} type="button" title="View Maintenance Record" aria-label={`View Maintenance Record #${recordNumber(row.resulting_maintenance ?? { maintenance_id: row.resulting_maintenance_id }, 'maintenance_id')}`}><Icon name="document" size={14} />{!iconOnly && <span>Record #{recordNumber(row.resulting_maintenance ?? { maintenance_id: row.resulting_maintenance_id }, 'maintenance_id')}</span>}</button>}
       {canDo(currentUser, 'schedule.approve') && ['Pending Approval', 'Declined'].includes(row.status) && onApprove && <button className={actionClass('is-success')} onClick={() => onApprove(row)} type="button" title="Approve" aria-label="Approve"><Icon name="checkCircle" size={14} />{!iconOnly && <span>Approve</span>}</button>}
@@ -13078,6 +13121,28 @@ function VehicleProfilePage({ vehicleId, lookups, allHubs, basePath, canManage =
     loadReadiness();
   }, [loadReadiness]);
 
+  // All open work on this vehicle (tickets + upcoming schedules) for the Status card's "Show more" modal.
+  const [vehicleWork, setVehicleWork] = useState({ tickets: [], schedules: [] });
+  const [workModalOpen, setWorkModalOpen] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    const list = (r) => (Array.isArray(r.data) ? r.data : (r.data?.data ?? []));
+    Promise.all([
+      api.get('/tickets', { params: { vehicle_id: vehicleId } }).then(list).catch(() => []),
+      api.get('/maintenance-schedules').then(list).catch(() => []),
+    ]).then(([tickets, schedules]) => {
+      if (cancelled) return;
+      setVehicleWork({
+        tickets: tickets.filter((t) => String(t.vehicle_id) === String(vehicleId) && ['Pending Approval', 'Active', 'For Verification'].includes(t.status)),
+        schedules: schedules
+          .filter((sc) => String(sc.vehicle_id) === String(vehicleId) && ['Pending Approval', 'Scheduled'].includes(sc.status))
+          .sort((a, b) => String(a.scheduled_date).localeCompare(String(b.scheduled_date))),
+      });
+    });
+    return () => { cancelled = true; };
+  }, [vehicleId, readiness?.active_ticket_id]);
+  const extraWorkCount = Math.max(0, vehicleWork.tickets.length - 1) + vehicleWork.schedules.length;
+
   // Parts taken off this vehicle for another repair that have not been put back yet.
   const [missingParts, setMissingParts] = useState([]);
   const loadMissingParts = useCallback(() => {
@@ -13308,12 +13373,50 @@ function VehicleProfilePage({ vehicleId, lookups, allHubs, basePath, canManage =
                 ) : <span className="vehicle-readiness-badge is-loading">{readinessLoaded ? 'Readiness unavailable' : 'Loading readiness…'}</span>}</div>
               </div>
               <dl className="vehicle-profile-keydates">
-                <div><dt>Active maintenance ticket</dt><dd>{readiness?.active_ticket_id ? <button type="button" className="vehicle-profile-ticket-link" onClick={() => navigate(`${basePath}/tickets/${readiness.active_ticket_id}`)}><Icon name="ticket" size={14} /> {readiness.active_ticket_title ?? `Ticket #${readiness.active_ticket_number ?? readiness.active_ticket_id}`} <Icon name="chevronRight" size={13} /></button> : <span className="muted">{!readinessLoaded ? 'Loading ticket status…' : readinessLoadFailed ? 'Status unavailable' : 'No active ticket'}</span>}</dd></div>
+                <div><dt>Active maintenance ticket</dt><dd className="vehicle-profile-work-dd">{readiness?.active_ticket_id ? <button type="button" className="vehicle-profile-ticket-link" title={readiness.active_ticket_title ?? undefined} onClick={() => navigate(`${basePath}/tickets/${readiness.active_ticket_id}`)}><Icon name="ticket" size={14} /> {readiness.active_ticket_title ?? `Ticket #${readiness.active_ticket_number ?? readiness.active_ticket_id}`} <Icon name="chevronRight" size={13} /></button> : <span className="muted">{!readinessLoaded ? 'Loading ticket status…' : readinessLoadFailed ? 'Status unavailable' : 'No active ticket'}</span>}{extraWorkCount > 0 && <button type="button" className="vehicle-profile-show-more" onClick={() => setWorkModalOpen(true)}>Show more ({extraWorkCount})</button>}</dd></div>
                 <div><dt>Last readiness check</dt><dd>{readiness?.last_checked ? formatDate(readiness.last_checked) : <span className="muted">{!readinessLoaded ? 'Loading check history…' : readinessLoadFailed ? 'History unavailable' : readiness?.state === 'unchecked' ? 'Never checked' : 'No check recorded'}</span>}</dd></div>
                 {vehicle.estimated_return_date && <div><dt>Estimated return</dt><dd>{formatForecastDate(vehicle.estimated_return_date)}</dd></div>}
               </dl>
             </div>
           </section>
+
+          {workModalOpen && createPortal(
+            <div className="modal-overlay" onClick={() => setWorkModalOpen(false)}>
+              <div className="modal-box modal-box-wide vehicle-work-modal" role="dialog" aria-modal="true" aria-label="Open work on this vehicle" onClick={(e) => e.stopPropagation()}>
+                <div className="modal-header">
+                  <h3>Open work: {vehicle?.vehicle_name}</h3>
+                  <button type="button" className="icon-btn" onClick={() => setWorkModalOpen(false)} aria-label="Close"><Icon name="close" size={16} /></button>
+                </div>
+                <div className="vehicle-work-modal-body">
+                  <h4>Maintenance tickets ({vehicleWork.tickets.length})</h4>
+                  {vehicleWork.tickets.length === 0 ? <p className="muted">No open tickets.</p> : (
+                    <ul className="vehicle-work-list">
+                      {vehicleWork.tickets.map((t) => (
+                        <li key={t.ticket_id}>
+                          <button type="button" className="vehicle-profile-ticket-link" onClick={() => { setWorkModalOpen(false); navigate(`${basePath}/tickets/${t.ticket_id}`); }}>
+                            <Icon name="ticket" size={14} /> <span>{t.ticket_title ?? `Ticket #${ticketNumber(t)}`}</span>
+                          </button>
+                          <TicketStatusBadge value={t.status} />
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  <h4>Scheduled services ({vehicleWork.schedules.length})</h4>
+                  {vehicleWork.schedules.length === 0 ? <p className="muted">No upcoming schedules.</p> : (
+                    <ul className="vehicle-work-list">
+                      {vehicleWork.schedules.map((sc) => (
+                        <li key={sc.schedule_id}>
+                          <span className="vehicle-work-text"><strong>{sc.maintenance_type}</strong> · {formatDate(sc.scheduled_date)}{sc.assigned_to_user?.name ? ` · ${sc.assigned_to_user.name}` : ''}</span>
+                          <TicketStatusBadge value={sc.status} />
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              </div>
+            </div>,
+            document.body,
+          )}
 
           {canViewDocuments && <VehicleFiles vehicleId={vehicle.vehicle_id} canManage={canManageDocuments} onRequestConfirmation={onRequestConfirmation} />}
         </div>
@@ -13829,9 +13932,9 @@ function MechanicWorkOrderModule({
                 <p>{viewCopy.note}</p>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <button type="button" className="archive-btn" onClick={() => setShowArchive(true)} title="Completed and deferred work from the last 30 days">
+                <button type="button" className="archive-btn" onClick={() => setShowArchive(true)} title="Your completed work from the last 30 days (read-only history)">
                   <span className="archive-btn-icon"><Icon name="archive" size={14} /></span>
-                  <span>Archive</span>
+                  <span>History</span>
                 </button>
                 <LocalSearchInput value={searchQuery} onChange={setSearchQuery} placeholder="Search work orders..." columnChooser={workOrderColumnChooser} />
               </div>
@@ -13853,7 +13956,7 @@ function MechanicWorkOrderModule({
           <div className="operations-board-head">
             <div>
               <span className="operations-kicker">Service activity</span>
-              <h3>Work Order Archive <span className="count-badge">{archiveVisibleRows.length}</span></h3>
+              <h3>Work Order History <span className="count-badge">{archiveVisibleRows.length}</span></h3>
               <p>Every vehicle you've repaired and where it stands now — completed and deferred work stays here for 30 days.</p>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
@@ -14369,7 +14472,7 @@ function LogRepairsPage({ ticket, vehicleOptions = [], onBack, onSubmit, onDirty
                   <div className="lr-outcome-actions">
                     <button type="button" className="primary-button lr-btn-norepair" disabled={noRepairNotes.trim().length < 5 || submittingRepair}
                       onClick={async () => { setSubmittingRepair(true); try { await onNoRepair(ticket, { notes: noRepairNotes.trim() }); } finally { setSubmittingRepair(false); } }}>
-                      Send to Custodian: no repair needed
+                      Submit
                     </button>
                     <button className="ghost-button cancel-btn lr-cancel" onClick={onBack} type="button">Cancel</button>
                   </div>
@@ -14383,7 +14486,7 @@ function LogRepairsPage({ ticket, vehicleOptions = [], onBack, onSubmit, onDirty
                   <div className="lr-outcome-actions">
                     <button type="button" className="primary-button lr-btn-return" disabled={returnReason.trim().length < 5 || submittingRepair}
                       onClick={async () => { setSubmittingRepair(true); try { await onReturnToAdmin(ticket, { reason: returnReason.trim() }); } finally { setSubmittingRepair(false); } }}>
-                      Return to Admin
+                      Submit
                     </button>
                     <button className="ghost-button cancel-btn lr-cancel" onClick={onBack} type="button">Cancel</button>
                   </div>
@@ -14518,7 +14621,7 @@ function LogRepairsPage({ ticket, vehicleOptions = [], onBack, onSubmit, onDirty
                   {shopBusy ? 'Saving...' : 'Mark as Received'}
                 </button>
               ) : <>
-                <button className="primary-button lr-submit" type="submit" disabled={needsShopCycle || submittingRepair || shopBusy}>{submittingRepair ? 'Submitting...' : 'Submit Repair Log'}</button>
+                <button className="primary-button lr-submit" type="submit" disabled={needsShopCycle || submittingRepair || shopBusy}>{submittingRepair ? 'Submitting...' : 'Submit'}</button>
               </>
             ) : (
               <p className="lr-note">{ticket.external_returned_at ? 'The vehicle is back from the shop. A Maintenance Personnel will test it and submit it. You will verify it afterwards.' : 'Record the hand-over to the shop here. The Maintenance Personnel receives the vehicle back and tests it.'}</p>
@@ -14533,7 +14636,7 @@ function LogRepairsPage({ ticket, vehicleOptions = [], onBack, onSubmit, onDirty
                       <textarea id={`${idBase}-nr`} className="lr-textarea" rows={3} value={noRepairNotes} onChange={(e) => setNoRepairNotes(e.target.value)} />
                       <button type="button" className="primary-button lr-btn-norepair" disabled={noRepairNotes.trim().length < 5 || submittingRepair}
                         onClick={async () => { setSubmittingRepair(true); try { await onNoRepair(ticket, { notes: noRepairNotes.trim() }); } finally { setSubmittingRepair(false); } }}>
-                        Send to Custodian: no repair needed
+                        Submit
                       </button>
                     </>
                   )}
@@ -14560,7 +14663,7 @@ function LogRepairsPage({ ticket, vehicleOptions = [], onBack, onSubmit, onDirty
                       <small className="lr-hint">The Admin reassigns it or cancels the ticket. The Custodian is told too.</small>
                       <button type="button" className="primary-button lr-btn-return" disabled={returnReason.trim().length < 5 || submittingRepair}
                         onClick={async () => { setSubmittingRepair(true); try { await onReturnToAdmin(ticket, { reason: returnReason.trim() }); } finally { setSubmittingRepair(false); } }}>
-                        Return to Admin
+                        Submit
                       </button>
                     </>
                   )}

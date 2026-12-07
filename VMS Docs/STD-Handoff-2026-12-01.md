@@ -93,11 +93,10 @@ Everything on the critical path is Phase 1. If time is short, finish Phases 1 to
 | | My Tasks (verifications) | ticket verification | D01, D10 |
 | | Vehicle History | reads only | none |
 | | Report or propose issue | issue report, ticket proposal | D04, D01 |
-| | Decommission proposal | proposal | D07 |
 | **Mechanic** | Dashboard | reads only | none |
 | | My Tasks | work item, repair log, return to Admin, no repair needed | D02, D03 |
 | | Scheduled Services | start a schedule early | D05 |
-| | Salvage Inventory | parts used in repairs | D15 |
+| | Salvage Inventory, Decommission proposal | propose or withdraw decommissioning, salvage list and parts | D07, D15 |
 | **Super Admin** | Dashboard | reads only | none |
 | | Barangay Management | Administrator assignment, boundary review | D12, D19 |
 | | Users | user account, role change | D11 |
@@ -190,10 +189,10 @@ Note: "In Use" was removed from the system.
 
 ### D07. Decommission Proposal
 States: None, Proposed, Declined, Decommissioned.
-- None -> Proposed : propose [Custodian]
-- Proposed -> None : withdraw [Custodian]
+- None -> Proposed : propose [Maintenance Personnel]
+- Proposed -> None : withdraw [Maintenance Personnel]
 - Proposed -> Declined : decline [Admin]
-- Declined -> Proposed : propose again [Custodian]
+- Declined -> Proposed : propose again [Maintenance Personnel]
 - Proposed -> Decommissioned : approve [Admin]. The Admin can also decommission directly (None -> Decommissioned).
 - Decommissioned -> (final)
 Effects: schedules of that vehicle are cancelled, and its salvage list opens (D15).
@@ -267,9 +266,9 @@ Rule: impersonation is read-only. Writes are blocked.
 ### D15. Salvage List (decommissioned vehicle)
 States: List open, List finished. Each part's "quantity available" goes down as repairs use it.
 - (initial) -> List open : the vehicle is decommissioned (D07)
-- List open -> List open : part logged, or part used in a repair [Custodian / Mechanic]
-- List open -> List finished : mark finished [Admin]
-- List finished -> List open : reopen [Admin]
+- List open -> List open : part logged, or part used in a repair [Maintenance Personnel]
+- List open -> List finished : mark finished [Maintenance Personnel]
+- List finished -> List open : reopen [Maintenance Personnel]
 
 ### D16. Ticket Archive
 States: Archived, Visible again, Deleted.
