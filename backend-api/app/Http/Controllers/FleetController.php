@@ -1082,6 +1082,12 @@ class FleetController extends Controller
             $vehicle->can_confirm_readiness = $vehicle->readiness_block_reason === null;
             $vehicle->open_ticket_id = optional($openTickets->first())->ticket_id;
             $vehicle->open_ticket_number = optional($openTickets->first())->display_number;
+            // Why this vehicle cannot be proposed for decommissioning right now (same rules as proposeDecommission), or null.
+            $vehicle->decommission_block_reason = $vehicle->status === 'Decommissioned'
+                ? 'Already decommissioned'
+                : ($vehicle->decommission_status === 'Proposed'
+                    ? 'Request already sent to the Admin'
+                    : ($openTickets->contains(fn ($ticket) => $ticket->status !== 'Declined') ? 'Has an open ticket' : null));
             $vehicle->awaiting_closure = $vehicle->status !== 'Available'
                 && $openTickets->contains(fn ($t) => $t->status === 'Active' && $t->isEligibleToClose());
         });

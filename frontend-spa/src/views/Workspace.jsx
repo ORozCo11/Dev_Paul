@@ -4955,7 +4955,7 @@ function DecommissionProposeForm({ busy, onCancel, onSubmit }) {
     let live = true;
     api.get('/vehicles').then((res) => {
       const list = Array.isArray(res.data) ? res.data : (res.data?.data ?? []);
-      if (live) setVehicles(list.filter((v) => v.status !== 'Decommissioned' && v.decommission_status !== 'Proposed'));
+      if (live) setVehicles(list.filter((v) => v.status !== 'Decommissioned'));
     }).catch(() => { if (live) setVehicles([]); });
     return () => { live = false; };
   }, []);
@@ -4971,10 +4971,10 @@ function DecommissionProposeForm({ busy, onCancel, onSubmit }) {
   };
   return (
     <form className="dp-form" onSubmit={submit} noValidate>
-      <p className="muted" style={{ fontSize: '0.85rem' }}>The Admin decides. The vehicle stays in service until they approve. A vehicle with an open ticket cannot be recommended.</p>
+      <p className="muted" style={{ fontSize: '0.85rem' }}>The Admin decides. The vehicle stays in service until they approve. Vehicles that cannot be requested are greyed out, with the reason beside them.</p>
       {error && <div className="notice danger" role="alert">{error}</div>}
       <label className="dp-field"><span>Vehicle<b className="req"> *</b></span>
-        <SearchableSelect value={vehicleId} onChange={(e) => { setVehicleId(e.target.value); setSure(false); }}><option value="">{vehicles === null ? 'Loading…' : 'Choose a vehicle'}</option>{(vehicles ?? []).map((v) => <option key={v.vehicle_id} value={v.vehicle_id}>{v.vehicle_name} ({v.plate_number})</option>)}</SearchableSelect></label>
+        <SearchableSelect value={vehicleId} onChange={(e) => { setVehicleId(e.target.value); setSure(false); }}><option value="">{vehicles === null ? 'Loading…' : 'Choose a vehicle'}</option>{(vehicles ?? []).map((v) => <option key={v.vehicle_id} value={v.vehicle_id} disabled={!!v.decommission_block_reason}>{v.vehicle_name} ({v.plate_number}){v.decommission_block_reason ? ' - ' + v.decommission_block_reason : ''}</option>)}</SearchableSelect></label>
       {goodCondition && (
         <div className="notice warning" role="alert">
           <strong>This vehicle is in Good condition.</strong> Retire it only if it is too old, replaced, sold or not worth keeping. Say which in the reason.

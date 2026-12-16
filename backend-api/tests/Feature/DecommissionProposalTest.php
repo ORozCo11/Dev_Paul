@@ -171,4 +171,22 @@ class DecommissionProposalTest extends TestCase
         Sanctum::actingAs($this->custodian, ['*']);
         $this->getJson('/api/decommission-requests')->assertForbidden();
     }
+
+    #[Test]
+    public function the_vehicle_list_says_why_a_vehicle_cannot_be_proposed(): void
+    {
+        Sanctum::actingAs($this->mechanic, ['*']);
+        $reason = fn () => collect($this->getJson('/api/vehicles')->assertOk()->json())->firstWhere('vehicle_id', $this->vehicle->vehicle_id)['decommission_block_reason'];
+
+        $this->assertNull($reason());
+
+        $ticket = MaintenanceTicket::create(['vehicle_id' => $this->vehicle->vehicle_id, 'created_by' => $this->custodian->id, 'ticket_title' => 'T', 'ticket_description' => 'x', 'priority' => 'Low', 'status' => 'Active', 'assigned_custodian_id' => $this->custodian->id]);
+        $this->assertSame('Has an open ticket', $reason());
+
+        $ticket->update(['status' => 'Declined']);
+        $this->assertNull($reason());
+
+        $this->propose()->assertOk();
+        $this->assertSame('Request already sent to the Admin', $reason());
+    }
 }
