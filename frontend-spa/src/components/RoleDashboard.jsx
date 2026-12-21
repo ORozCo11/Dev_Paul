@@ -135,12 +135,6 @@ export default function RoleDashboard({ data, user, basePath, onNavigate, onGoTo
     </section>}
     <div className="focus-panel-stack">
       <TaskList key={role} title="What needs your attention" items={tasks} loading={loading} error={error} onViewAll={() => go(admin ? 'tickets' : custodian ? 'ticketVerifications' : 'ticketWorkOrders')} />
-      {admin && data.sole_active_admin && <section className="focus-card">
-        <header><h3>Heads up</h3></header>
-        <ul className="focus-risk-list">
-          <li><Icon name="alert" size={16} /><span><strong>Only one active Administrator</strong>Add a backup Administrator so account management stays covered. <button type="button" onClick={() => go('users')}>Manage users</button></span></li>
-        </ul>
-      </section>}
     </div>
   </div>;
 }

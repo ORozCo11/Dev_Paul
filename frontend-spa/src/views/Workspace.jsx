@@ -58,7 +58,7 @@ const modulesByRole = {
   // 'vehiclesReady' / 'vehiclesNotReady' are sub-pages of View Vehicles.
   Admin: [
     { section: null, items: [['dashboard', 'Dashboard']] },
-    // A page with its sub-pages: View Vehicles has Ready / Not Ready under it, Maintenance has its three pages under it.
+    // A page with its sub-pages: View Vehicles has Ready / Not Ready under it, Maintenance has its two pages under it.
     // No tabs: every sub-page is a page of its own.
     { section: 'Fleet', icon: 'vehicle', items: [
       ['vehicles', 'View Vehicles'],
@@ -67,13 +67,14 @@ const modulesByRole = {
     ] },
     // The Admin does not record condition checks (the Custodian does), so there is no Condition Monitoring here.
     { section: 'Operations', icon: 'clipboard', items: [
-      // 'maintenanceGroup' is only a folder: its three sub-pages drop down under it.
+      // 'maintenanceGroup' is only a folder: its two sub-pages (Repair Tickets, Scheduled Services) drop down under it.
       ['maintenanceGroup', 'Maintenance'],
       ['tickets', 'Repair Tickets'],
       ['schedules', 'Scheduled Services'],
-      ['maintenance', 'Records'],
       // Right after Maintenance: the Admin approves or declines decommission proposals here.
       ['salvage', 'Decommission Requests'],
+      // Records (the maintenance history) is its own page, right after Decommission Requests.
+      ['maintenance', 'Records'],
     ] },
     { section: 'Administration', icon: 'key', items: [
       ['users', 'Users'],
@@ -429,7 +430,7 @@ const moduleIconNames = {
   tickets: 'ticket', ticketArchives: 'archive', reportOrPropose: 'alert',
   myTasks: 'clipboard', ticketPropose: 'document',
   ticketVerifications: 'checkCircle', ticketWorkOrders: 'clipboard', workTracker: 'columns',
-  histories: 'undo', reports: 'document', logs: 'history', users: 'users', salvage: 'tools',
+  histories: 'undo', reports: 'document', logs: 'history', users: 'users', salvage: 'archive',
 };
 
 function renderModuleIcon(key) {
@@ -2709,7 +2710,7 @@ function Workspace() {
   // The Admin's and the Custodian's menus use pages with sub-pages; the mechanic's short menu stays a flat list.
   const useFolders = modules.some(([k]) => k === 'maintenanceGroup' || k === 'conditions');
   const parentOf = (key) => (!useFolders ? null : VEHICLE_SUBPAGE_VIEWS[key] ? 'vehicles'
-    : (['tickets', 'maintenance'].includes(key) && modules.some(([k]) => k === 'maintenanceGroup')) ? 'maintenanceGroup'
+    : (key === 'tickets' && modules.some(([k]) => k === 'maintenanceGroup')) ? 'maintenanceGroup'
         : key === 'schedules' ? schedulesParent : null);
   const childrenOf = (parent) => modules.map(([k]) => k).filter((k) => parentOf(k) === parent);
   const groupHasPage = (parent) => (parent !== 'maintenanceGroup' && breadcrumbModule === parent) || childrenOf(parent).some((k) => (VEHICLE_SUBPAGE_VIEWS[k] ? breadcrumbModule === 'vehicles' : breadcrumbModule === k));
@@ -3436,7 +3437,7 @@ function Workspace() {
           tabBar={vehicleTabBar}
           description={vehicleViewCopy[vehicleView]}
           statCards={vehicleView === 'all' ? (
-            <ModuleStatCards
+            <ModuleStatCards readOnly
               totalLabel="Total Vehicles"
               total={vehicleStats.total}
               cards={VEHICLE_STAT_CARDS}
@@ -3817,7 +3818,7 @@ function Workspace() {
           statCards={
             <div className="issue-summary-grid">
               <div className="issue-summary-stats">
-                <ModuleStatCards
+                <ModuleStatCards readOnly
                   totalLabel="Total Issues"
                   total={issueStats.total}
                   cards={ISSUE_STAT_CARDS}
@@ -3861,7 +3862,7 @@ function Workspace() {
           tabBar={monitoringTabBar || maintenanceLedgerTabBar}
           description="Finished repairs and maintenance for each vehicle. Open a record to see what was done."
           statCards={
-            <ModuleStatCards
+            <ModuleStatCards readOnly
               totalLabel="Total Maintenance History"
               total={maintenanceRecordStats.total}
               cards={MAINTENANCE_RECORD_STAT_CARDS}
@@ -4054,7 +4055,7 @@ function Workspace() {
         <ModulePanel
           description="Planned inspections and preventive maintenance (such as oil changes), listed by date. Add a schedule to plan one; the assigned mechanic marks it done."
           statCards={
-            <ModuleStatCards
+            <ModuleStatCards readOnly
               totalLabel="Total Schedules"
               total={scheduleStats.total}
               cards={SCHEDULE_STAT_CARDS}
@@ -8584,12 +8585,15 @@ function TicketFilterPanel({
   setFilterStatus,
 }) {
   const statuses = [...new Set([...TICKET_STAT_CARDS.map((card) => card.key), 'For Verification', ...statusOptions])];
-  const toggleStatus = (status) => {
-    const current = (filterStatus ?? []);
-    const selected = current.length ? current.filter((value) => value !== '__none__') : statuses;
-    const next = selected.includes(status) ? selected.filter((value) => value !== status) : [...selected, status];
-    setFilterStatus(next.length === statuses.length ? [] : next.length ? next : ['__none__']);
-  };
+  const applied = (filterStatus ?? []).filter((value) => value !== '__none__');
+  const appliedList = applied.length ? applied : statuses;
+  // The ticks are a draft: the table only changes when Filter is pressed.
+  const [draft, setDraft] = useState(appliedList);
+  const appliedKey = appliedList.join('|');
+  const [seenKey, setSeenKey] = useState(appliedKey);
+  if (seenKey !== appliedKey) { setSeenKey(appliedKey); setDraft(appliedList); } // reset the ticks when the applied filter changes elsewhere
+  const toggleStatus = (status) => setDraft((current) => (current.includes(status) ? current.filter((value) => value !== status) : [...current, status]));
+  const applyFilter = () => setFilterStatus(draft.length === statuses.length ? [] : draft.length ? draft : ['__none__']);
 
   return (
     <div className="issue-filter-panel is-inline is-wrap">
@@ -8598,10 +8602,11 @@ function TicketFilterPanel({
           {statuses.map((status) => {
             const card = TICKET_STAT_CARDS.find((item) => item.key === status);
             return <label key={status} className="issue-filter-status-chip" data-status={status} style={{ background: card?.bg ?? '#ede9fe', color: card?.color ?? '#6d28d9' }}>
-              <input type="checkbox" checked={!(filterStatus ?? []).length || (filterStatus ?? []).includes(status)} onChange={() => toggleStatus(status)} />
+              <input type="checkbox" checked={draft.includes(status)} onChange={() => toggleStatus(status)} />
               <span>{card?.label ?? status}</span>
             </label>;
           })}
+          <button type="button" className="filter-apply-btn" onClick={applyFilter}>Filter</button>
         </div>
       </div>
     </div>
@@ -8612,11 +8617,15 @@ function TicketFilterPanel({
 // `selected` is the applied list of keys (empty = everything); the chips edit a draft until Filter is pressed.
 function StatusChipFilter({ chips, selected = [], onApply, label = 'Status' }) {
   const all = chips.map((chip) => chip.key);
-  const toggle = (key) => {
-    const base = selected.length ? selected : all;
-    const next = base.includes(key) ? base.filter((value) => value !== key) : [...base, key];
-    if (!next.length) return; // at least one status stays ticked
-    onApply(next.length === all.length ? [] : next);
+  const appliedList = selected.length ? selected : all;
+  const [draft, setDraft] = useState(appliedList);
+  const appliedKey = appliedList.join('|');
+  const [seenKey, setSeenKey] = useState(appliedKey);
+  if (seenKey !== appliedKey) { setSeenKey(appliedKey); setDraft(appliedList); } // reset the ticks when the applied filter changes elsewhere
+  const toggle = (key) => setDraft((current) => (current.includes(key) ? current.filter((value) => value !== key) : [...current, key]));
+  const apply = () => {
+    if (!draft.length) return; // at least one status stays ticked
+    onApply(draft.length === all.length ? [] : draft);
   };
   return (
     <div className="issue-filter-panel is-inline is-wrap status-chip-filter">
@@ -8624,10 +8633,11 @@ function StatusChipFilter({ chips, selected = [], onApply, label = 'Status' }) {
         <div className="issue-filter-status-grid" role="group" aria-label={label}>
           {chips.map((chip) => (
             <label key={chip.key} className="issue-filter-status-chip" data-status={chip.key} style={{ background: chip.bg, color: chip.color }}>
-              <input type="checkbox" checked={!selected.length || selected.includes(chip.key)} onChange={() => toggle(chip.key)} />
+              <input type="checkbox" checked={draft.includes(chip.key)} onChange={() => toggle(chip.key)} />
               <span>{chip.label}</span>
             </label>
           ))}
+          <button type="button" className="filter-apply-btn" onClick={apply} disabled={!draft.length}>Filter</button>
         </div>
       </div>
     </div>
@@ -10443,7 +10453,7 @@ function WorkTrackerModule({ tickets, user, categories = [], vehicles = [], onVi
 
   return (
     <div className="module-grid">
-      <ModuleStatCards
+      <ModuleStatCards readOnly
         totalLabel="Total"
         total={allRows.length}
         cards={WORK_TRACKER_STAT_CARDS}
@@ -13747,7 +13757,7 @@ function CustodianVerificationModule({
       {/* Stat cards swapped above the My Tickets/History tab bar — they read
           as the page's headline now, with the tabs as a secondary switch
           underneath instead of sitting above everything. */}
-      <ModuleStatCards
+      <ModuleStatCards readOnly
         totalLabel="Total Assigned"
         total={stats.total}
         cards={TICKET_VERIFICATION_STAT_CARDS}
