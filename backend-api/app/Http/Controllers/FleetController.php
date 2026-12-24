@@ -518,6 +518,13 @@ class FleetController extends Controller
      * Gap A — a vehicle's "ready to respond" state. "Available" is necessary
      * but not sufficient: only a recent passing check makes it verified ready.
      */
+    /** A ticket that is not finished: anything except Closed, Cancelled or Declined (a proposal still waiting counts). */
+    private function vehicleHasOpenTicket(Vehicle $vehicle): bool
+    {
+        return MaintenanceTicket::where('vehicle_id', $vehicle->vehicle_id)
+            ->whereNotIn('status', ['Closed', 'Cancelled', 'Declined'])->exists();
+    }
+
     /** Lookup list of vehicles, each with its newest open ticket (number and status) for Condition Monitoring. */
     private function vehiclesWithOpenTicket()
     {
@@ -535,6 +542,8 @@ class FleetController extends Controller
             $vehicle->open_ticket_id = $ticket?->ticket_id;
             $vehicle->open_ticket_number = $ticket?->display_number;
             $vehicle->open_ticket_status = $ticket?->status;
+            // Why a service cannot be scheduled on this vehicle right now (same rule storeSchedule enforces), or null.
+            $vehicle->schedule_block_reason = $ticket ? 'Has an open ticket' : null;
         });
     }
 
@@ -3028,6 +3037,7 @@ class FleetController extends Controller
 
         // Vehicle carries the barangay scope, so another barangay's id 404s.
         $vehicle = Vehicle::findOrFail($data['vehicle_id']);
+        abort_if($this->vehicleHasOpenTicket($vehicle), 422, 'This vehicle has an open ticket. Suggest a service once the ticket is closed.');
         $who = $request->user()->name;
         $when = !empty($data['scheduled_date']) ? ' around ' . \Illuminate\Support\Carbon::parse($data['scheduled_date'])->format('M j, Y') : '';
         $notes = !empty($data['notes']) ? " Note: {$data['notes']}" : '';
@@ -3135,6 +3145,7 @@ class FleetController extends Controller
 
         $vehicle = Vehicle::findOrFail($data['vehicle_id']);
         abort_if(in_array($vehicle->status, ['Inactive', 'Decommissioned'], true), 422, 'Cannot schedule a retired vehicle.');
+        abort_if($this->vehicleHasOpenTicket($vehicle), 422, 'This vehicle has an open ticket. Schedule a service once the ticket is closed.');
         $this->validateScheduleAssignee($data['assigned_to'] ?? null, $vehicle);
 
         $conflicts = $this->checkScheduleConflicts($vehicle, $data['scheduled_date']);

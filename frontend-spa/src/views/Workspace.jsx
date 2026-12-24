@@ -2563,7 +2563,7 @@ function Workspace() {
       (schedule) => { setActiveModuleState('schedules'); navigate(`${roleRoutes[user.role]}/schedules/${schedule.schedule_id}`); },
     ))();
   const conditionColumnDefsWithNote = useMemo(() => withNoteColumn(conditionColumnDefs, (r) => r.observations, { label: 'Observations' }), [conditionColumnDefs]);
-  const conditionColumnChooser = useColumnChooser('vms_condition_columns_s2', conditionColumnDefsWithNote, ['plate', 'note']);
+  const conditionColumnChooser = useColumnChooser('vms_condition_columns_s3', conditionColumnDefsWithNote, ['plate']);
 
   const issueColumnDefs = (() => issueColumns(user.role, (row) => navigate(`${roleRoutes[user.role]}/issues/${row.issue_report_id}/edit`), handleCreateTicketFromIssue, setUserInfoTarget, (row) => navigate(`${roleRoutes[user.role]}/issues/${row.issue_report_id}`), deleteRecord, user, openTicketProfile, setDismissIssueTarget))();
   const issueColumnChooser = useColumnChooser('vms_issue_columns_s2', issueColumnDefs, ['id', 'plate', 'reported_by', 'note', 'ticket']);
@@ -7922,7 +7922,11 @@ function scheduleFields(lookups, allHubs = [], isEdit = false, suggestOnly = fal
   // what, roughly when, and why.
   const keep = suggestOnly ? ['vehicle_id', 'maintenance_type', 'scheduled_date', 'notes'] : null;
   const all = [
-    { label: 'Vehicle', name: 'vehicle_id', options: vehicleOptions(lookups), required: true, type: 'select', locked: lockVehicle, group: '1. Vehicle & maintenance' },
+    // A vehicle with an open ticket is greyed out with the reason: the server refuses a new service for it too.
+    { label: 'Vehicle', name: 'vehicle_id', options: vehicleOptions(lookups).map((option) => {
+      const reason = isEdit || lockVehicle ? null : lookups.vehicles.find((vehicle) => vehicle.vehicle_id === option.value)?.schedule_block_reason;
+      return reason ? { ...option, label: `${option.label} - ${reason}`, disabled: true } : option;
+    }), required: true, type: 'select', locked: lockVehicle, group: '1. Vehicle & maintenance' },
     { label: 'Maintenance Type', name: 'maintenance_type', options: lookups.maintenance_types, required: true, type: 'creatable-select', newItemLabel: 'maintenance type', catalogEndpoint: '/maintenance-types', group: '1. Vehicle & maintenance' },
     { label: 'Scheduled Date', name: 'scheduled_date', required: true, type: 'date', group: '2. Date & recurrence' },
     // Recurring PM: completing this schedule auto-creates the next at the chosen
@@ -9373,14 +9377,14 @@ function MaintenanceScheduleDetailPage({ row, currentUser, ...actions }) {
   const next = scheduleNextLine(row, currentUser?.role);
   const nextText = next?.text ?? statusMessage;
   const vehicleFacts = [
-    ['Type', row.vehicle?.category?.category_name],
-    ['Brand and model', [row.vehicle?.brand, row.vehicle?.model].filter(Boolean).join(' ')],
-    ['Year', row.vehicle?.year_model],
-    ['Color', row.vehicle?.vehicle_color],
-    ['Capacity', row.vehicle?.capacity],
-    ['Fuel', row.vehicle?.fuel_type],
-    ['Availability', row.vehicle?.status],
-    ['Condition', row.vehicle?.condition],
+    ['Type', row.vehicle?.category?.category_name, 'vehicle'],
+    ['Brand and model', [row.vehicle?.brand, row.vehicle?.model].filter(Boolean).join(' '), 'vehicle'],
+    ['Year', row.vehicle?.year_model, 'calendar'],
+    ['Color', row.vehicle?.vehicle_color, 'info'],
+    ['Capacity', row.vehicle?.capacity, 'users'],
+    ['Fuel', row.vehicle?.fuel_type, 'gear'],
+    ['Availability', row.vehicle?.status, 'wrench'],
+    ['Condition', row.vehicle?.condition, 'checkCircle'],
   ].filter(([, value]) => value !== undefined && value !== null && value !== '');
   return (
     <ModulePanel>
@@ -9395,27 +9399,28 @@ function MaintenanceScheduleDetailPage({ row, currentUser, ...actions }) {
           </div>
           {vehicleFacts.length > 0 && (
             <dl className="sd6-facts">
-              {vehicleFacts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
+              {vehicleFacts.map(([label, value, icon]) => <div key={label}><dt><Icon name={icon} size={15} />{label}</dt><dd>{label === 'Availability' ? <span className={`sd6-pill${/maintenance|repair/i.test(String(value)) ? ' is-warn' : ''}`}>{value}</span> : value}</dd></div>)}
             </dl>
           )}
         </aside>
 
         <section className="sd6-details">
           <header className="sd6-head">
-            <div>
+            <span className="sd6-head-icon" aria-hidden="true"><Icon name="wrench" size={22} /></span>
+            <div className="sd6-head-text">
               <h2>{row.maintenance_type}</h2>
               <p>Schedule #{recordNumber(row, 'schedule_id')}</p>
             </div>
             {overdue ? <span className="status-badge overdue">Overdue · {scheduleDaysLate(row)} day{scheduleDaysLate(row) === 1 ? '' : 's'}</span> : <TicketStatusBadge value={row.status} />}
           </header>
-          {nextText && <p className={`sd6-next${next?.tone ? ` is-${next.tone}` : ''}`}><strong>Next step:</strong> {nextText}</p>}
+          {nextText && <p className={`sd6-next${next?.tone ? ` is-${next.tone}` : ''}`}><Icon name="history" size={18} /><span><strong>Next step:</strong> {nextText}</span></p>}
           <dl className="sd6-list">
-            <div className={overdue ? 'is-alert' : ''}><dt>Date</dt><dd>{dateLabel}</dd></div>
-            <div><dt>Repeats</dt><dd>{recurrence}</dd></div>
-            <div><dt>Mechanic</dt><dd>{row.assigned_to_user?.name ? <AssignedPersonnelNames people={[{ ...row.assigned_to_user, role: 'Maintenance Personnel' }]} /> : <span className="muted">Unassigned</span>}</dd></div>
-            <div><dt>Location</dt><dd>{row.service_location || <span className="muted">Not set</span>}</dd></div>
-            {row.status === 'Declined' && row.decline_reason && <div><dt>Decline reason</dt><dd>{row.decline_reason}</dd></div>}
-            {row.notes && <div><dt>Notes</dt><dd className="sd6-notes">{row.notes}</dd></div>}
+            <div className={overdue ? 'is-alert' : ''}><i className="sd6-ico"><Icon name="calendar" size={18} /></i><dt>Date</dt><dd>{dateLabel}</dd></div>
+            <div><i className="sd6-ico"><Icon name="undo" size={18} /></i><dt>Repeats</dt><dd>{recurrence}</dd></div>
+            <div><i className="sd6-ico"><Icon name="gear" size={18} /></i><dt>Mechanic</dt><dd>{row.assigned_to_user?.name ? <AssignedPersonnelNames people={[{ ...row.assigned_to_user, role: 'Maintenance Personnel' }]} /> : <span className="muted">Unassigned</span>}</dd></div>
+            <div><i className="sd6-ico"><Icon name="pin" size={18} /></i><dt>Location</dt><dd>{row.service_location || <span className="muted">Not set</span>}</dd></div>
+            {row.status === 'Declined' && row.decline_reason && <div><i className="sd6-ico"><Icon name="alert" size={18} /></i><dt>Decline reason</dt><dd>{row.decline_reason}</dd></div>}
+            {row.notes && <div><i className="sd6-ico"><Icon name="document" size={18} /></i><dt>Notes</dt><dd className="sd6-notes">{row.notes}</dd></div>}
           </dl>
           {row.status === 'Completed' && completedRecord && <div className={`schedule-detail-verification${completedRecord.progress_status === 'Completed' ? ' is-done' : ''}`}><span>{completedRecord.progress_status === 'Completed' ? 'Verification complete' : 'Record awaiting verification'}</span><strong>{completedRecord.date_completed ? formatDate(completedRecord.date_completed) : completedRecord.progress_status}</strong></div>}
           <footer className="sd6-actions"><MaintenanceScheduleActions row={row} currentUser={currentUser} {...actions} /></footer>
@@ -11441,7 +11446,6 @@ function TicketDetailPanel({ user, userId, ticket, lookups, proposalSyncNotice, 
                     <span>Doing the repair</span>
                     <div className="ticket-person-row">
                       {[...new Map([ticket.assigned_mechanic, ...subIssues.map((sub) => sub.assigned_mechanic)].filter(Boolean).map((mechanic) => [mechanic.id, mechanic])).values()].map((mechanic) => <UserAvatarName key={mechanic.id} user={mechanic} />)}
-                      <span className="ticket-role-tag">Maintenance Personnel</span>
                     </div>
                   </div>
                 </div>
@@ -14291,6 +14295,7 @@ function LogRepairsPage({ ticket, vehicleOptions = [], onBack, onSubmit, onDirty
   // A mechanic first says what they are doing with the job, then sees only what that choice needs.
   const [outcome, setOutcome] = useState('');
   const [returnReason, setReturnReason] = useState('');
+  const [returnKind, setReturnKind] = useState('');
   const [noRepairNotes, setNoRepairNotes] = useState('');
   const [methodBusy, setMethodBusy] = useState(false);
   const [repairLogs, setRepairLogs] = useState('');
@@ -14464,8 +14469,8 @@ function LogRepairsPage({ ticket, vehicleOptions = [], onBack, onSubmit, onDirty
               }}>
                 {[
                   ['repair', 'Repair', 'Fill in the repair form.', true],
-                  ['no_repair', 'No repair needed', 'Give the reason.', !!onNoRepair],
-                  ['return', 'Return', 'Give the reason.', !!onReturnToAdmin],
+                  // One "Return" choice: "No repair needed" is one of its reasons, not a separate button.
+                  ['return', 'Return', 'Give the reason.', !!(onReturnToAdmin || onNoRepair)],
                 ].filter((choice) => choice[3]).map(([key, label]) => (
                   <button key={key} type="button" role="radio" data-outcome={key} tabIndex={outcome === key || (!outcome && key === 'repair') ? 0 : -1} aria-checked={outcome === key} className={`lr-method-choice lr-outcome-btn lr-outcome-${key}${outcome === key ? ' is-selected' : ''}`} onClick={() => setOutcome(key)}>
                     <span className="lr-method-check" aria-hidden="true" />
@@ -14474,28 +14479,25 @@ function LogRepairsPage({ ticket, vehicleOptions = [], onBack, onSubmit, onDirty
                 ))}
               </div>
               {!outcome && <p className="lr-hint">Pick one. You will only see what that choice needs.</p>}
-              {outcome === 'no_repair' && onNoRepair && (
+              {outcome === 'return' && (
                 <div className="lr-field lr-outcome-form">
-                  <label className="lr-label" htmlFor={`${idBase}-nr`}>What did you check, and why is no repair needed? <abbr className="required-asterisk" title="required">*</abbr></label>
-                  <textarea id={`${idBase}-nr`} className="lr-textarea" rows={3} value={noRepairNotes} onChange={(e) => setNoRepairNotes(e.target.value)} />
-                  <small className="lr-hint">The Custodian is told and checks the vehicle. Nothing is recorded as repaired.</small>
+                  <label className="lr-label" htmlFor={`${idBase}-rk`}>Reason for returning <abbr className="required-asterisk" title="required">*</abbr></label>
+                  <SearchableSelect id={`${idBase}-rk`} value={returnKind} onChange={(e) => setReturnKind(e.target.value)}>
+                    <option value="">Select a reason</option>
+                    {[...(onNoRepair ? ['No repair needed'] : []), ...(onReturnToAdmin ? ['Needs a specialist or an outside shop', 'Parts or tools not available', 'Other'] : [])].map((kind) => <option key={kind} value={kind}>{kind}</option>)}
+                  </SearchableSelect>
+                  <label className="lr-label" htmlFor={`${idBase}-ra`}>{returnKind === 'No repair needed' ? 'What did you check, and why is no repair needed?' : 'Tell us more'} <abbr className="required-asterisk" title="required">*</abbr></label>
+                  <textarea id={`${idBase}-ra`} className="lr-textarea" rows={3} placeholder={returnKind === 'No repair needed' ? 'e.g. Checked the brakes and fluids; all within limits.' : 'e.g. It needs a welder, not a mechanic.'} value={returnReason} onChange={(e) => setReturnReason(e.target.value)} />
+                  <small className="lr-hint">{returnKind === 'No repair needed' ? 'The Custodian is told and checks the vehicle. Nothing is recorded as repaired.' : 'The Admin reassigns it or cancels the ticket. The Custodian is told too.'}</small>
                   <div className="lr-outcome-actions">
-                    <button type="button" className="primary-button lr-btn-norepair" disabled={noRepairNotes.trim().length < 5 || submittingRepair}
-                      onClick={async () => { setSubmittingRepair(true); try { await onNoRepair(ticket, { notes: noRepairNotes.trim() }); } finally { setSubmittingRepair(false); } }}>
-                      Submit
-                    </button>
-                    <button className="ghost-button cancel-btn lr-cancel" onClick={onBack} type="button">Cancel</button>
-                  </div>
-                </div>
-              )}
-              {outcome === 'return' && onReturnToAdmin && (
-                <div className="lr-field lr-outcome-form">
-                  <label className="lr-label" htmlFor={`${idBase}-ra`}>Why are you returning this to the Admin? <abbr className="required-asterisk" title="required">*</abbr></label>
-                  <textarea id={`${idBase}-ra`} className="lr-textarea" rows={3} placeholder="e.g. It needs a welder, not a mechanic." value={returnReason} onChange={(e) => setReturnReason(e.target.value)} />
-                  <small className="lr-hint">The Admin reassigns it or cancels the ticket. The Custodian is told too.</small>
-                  <div className="lr-outcome-actions">
-                    <button type="button" className="primary-button lr-btn-return" disabled={returnReason.trim().length < 5 || submittingRepair}
-                      onClick={async () => { setSubmittingRepair(true); try { await onReturnToAdmin(ticket, { reason: returnReason.trim() }); } finally { setSubmittingRepair(false); } }}>
+                    <button type="button" className="primary-button lr-btn-return" disabled={!returnKind || returnReason.trim().length < 5 || submittingRepair}
+                      onClick={async () => {
+                        setSubmittingRepair(true);
+                        try {
+                          if (returnKind === 'No repair needed') await onNoRepair(ticket, { notes: returnReason.trim() });
+                          else await onReturnToAdmin(ticket, { reason: `${returnKind}: ${returnReason.trim()}` });
+                        } finally { setSubmittingRepair(false); }
+                      }}>
                       Submit
                     </button>
                     <button className="ghost-button cancel-btn lr-cancel" onClick={onBack} type="button">Cancel</button>

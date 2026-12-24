@@ -1220,7 +1220,7 @@ class TicketWorkflowTest extends TestCase
     }
 
     #[Test]
-    public function an_unrelated_ticket_ending_does_not_touch_a_vehicle_that_was_never_taken_out_of_service(): void
+    public function cancelling_the_only_ticket_of_a_never_serviced_vehicle_clears_needs_repair_but_not_its_status(): void
     {
         $vehicle = $this->vehicle(['status' => 'Available', 'condition' => 'Needs Repair']);
         $ticket = $this->createTicket($vehicle); // Open, never touched
@@ -1228,7 +1228,7 @@ class TicketWorkflowTest extends TestCase
         Sanctum::actingAs($this->admin, ['*']);
         $this->putJson("/api/tickets/{$ticket->ticket_id}/cancel", ['closing_notes' => 'Work cancelled for this test scenario.'])->assertOk();
 
-        $this->assertSame('Needs Repair', $vehicle->fresh()->condition);
+        $this->assertSame('Good', $vehicle->fresh()->condition);
     }
 
     #[Test]

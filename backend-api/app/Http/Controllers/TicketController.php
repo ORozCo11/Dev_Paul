@@ -1296,8 +1296,9 @@ class TicketController extends Controller
             $this->decisionEvent($ticket, $request, 'Declined', ['reason' => $data['decline_reason']]);
             $ticket->update(['status' => 'Declined', 'decline_reason' => $data['decline_reason'], 'correction_reason' => null, 'correction_requested_at' => null]);
             $this->resetLinkedIssueReports($ticket, 'Pending');
+            $reset = $this->clearConditionAfterVerifiedRepair($ticket->vehicle_id, $ticket->ticket_id, $request, 'the repair proposal was declined and no other ticket is open', true);
             $this->log($request, 'Decline Ticket', "Ticket #{$ticket->display_number} declined. Reason: {$data['decline_reason']}", $ticket->ticket_id);
-            $this->notifyUser($ticket->assigned_custodian_id, 'Ticket Proposal Declined', "Ticket #{$ticket->display_number} was declined. Reason: {$data['decline_reason']}. This does not certify that the reported defect is repaired. The vehicle stays marked Needs Repair. Record a new Condition Check with the result Good to clear it.", 'ticket_declined', $ticket->ticket_id);
+            $this->notifyUser($ticket->assigned_custodian_id, 'Ticket Proposal Declined', "Ticket #{$ticket->display_number} was declined. Reason: {$data['decline_reason']}. This does not certify that the reported defect is repaired. " . ($reset ? "The vehicle has no open ticket, so its condition is reset to Good. If it still needs repair, record a new Condition Check or propose a new ticket." : "The vehicle stays marked Needs Repair. Record a new Condition Check with the result Good to clear it."), 'ticket_declined', $ticket->ticket_id);
             return response()->json($ticket->fresh($this->eagerLoads()));
         });
     }
@@ -1312,6 +1313,7 @@ class TicketController extends Controller
             $this->assertNoDuplicateProposal($ticket);
             $this->decisionEvent($ticket, $request, 'Undeclined', ['previous_reason' => $ticket->decline_reason]);
             $ticket->update(['status' => 'Pending Approval', 'decline_reason' => null]);
+            Vehicle::whereKey($ticket->vehicle_id)->where('condition', 'Good')->update(['condition' => 'Needs Repair']);
             $this->resetLinkedIssueReports($ticket, 'In Maintenance');
             $this->log($request, 'Undecline Ticket', "Ticket #{$ticket->display_number} restored to Pending Approval.", $ticket->ticket_id);
             $this->notifyUser($ticket->assigned_custodian_id, 'Ticket Proposal Reconsidered', "Ticket #{$ticket->display_number} is back under Admin review. Work has not been approved yet.", 'ticket_proposed', $ticket->ticket_id);
@@ -2190,6 +2192,7 @@ class TicketController extends Controller
             $this->resetLinkedIssueReports($ticket, 'Pending');
             VehicleMaintenanceSchedule::where('resulting_ticket_id', $ticket->ticket_id)->where('status', 'Scheduled')->update(['status' => 'Cancelled']);
             $this->recomputeVehicleStatus($ticket->vehicle_id, $request);
+            $this->clearConditionAfterVerifiedRepair($ticket->vehicle_id, $ticket->ticket_id, $request, 'the ticket was cancelled and no other ticket is open', true);
             $this->log($request, 'Ticket Cancelled', "Ticket #{$ticket->display_number} cancelled. Reason: {$data['closing_notes']}", $ticket->ticket_id);
             $this->notifyTicketActors($ticket, 'Ticket Cancelled', "Ticket #{$ticket->display_number} was cancelled. Reason: {$data['closing_notes']}. Recorded repair evidence is retained; this is not repair verification.", 'ticket_cancelled');
             return response()->json($ticket->fresh($this->eagerLoads()));
@@ -2209,6 +2212,7 @@ class TicketController extends Controller
             $status = $submitted ? 'For Verification' : ($ticket->inspected_at ? 'Active' : 'Open');
             $this->decisionEvent($ticket, $request, 'Restored', ['restored_status' => $status, 'cancellation_reason' => $ticket->closing_notes]);
             $ticket->update(['status' => $status]);
+            Vehicle::whereKey($ticket->vehicle_id)->where('condition', 'Good')->update(['condition' => 'Needs Repair']);
             $this->resetLinkedIssueReports($ticket, 'In Maintenance');
             VehicleMaintenanceSchedule::where('resulting_ticket_id', $ticket->ticket_id)->where('status', 'Cancelled')->update(['status' => 'Scheduled']);
             $this->recomputeVehicleStatus($ticket->vehicle_id, $request);
@@ -2360,21 +2364,26 @@ class TicketController extends Controller
      * A repair the Custodian has independently verified and closed means the vehicle no longer needs that repair:
      * its condition goes back to Good, unless another repair ticket for it is still open.
      */
-    private function clearConditionAfterVerifiedRepair(int $vehicleId, int $closedTicketId, Request $request): void
+    private function clearConditionAfterVerifiedRepair(int $vehicleId, int $closedTicketId, Request $request, string $why = "its repair was verified and the ticket closed", bool $respectPendingIssues = false): bool
     {
         $vehicle = Vehicle::find($vehicleId);
         if (!$vehicle || $vehicle->condition === 'Good' || in_array($vehicle->status, ['Inactive', 'Decommissioned'], true)) {
-            return;
+            return false;
         }
         $otherOpen = MaintenanceTicket::where('vehicle_id', $vehicleId)
             ->where('ticket_id', '!=', $closedTicketId)
             ->whereNotIn('status', ['Closed', 'Cancelled', 'Declined'])
             ->exists();
         if ($otherOpen) {
-            return;
+            return false;
+        }
+        // A still-open issue report is a reported defect nobody has cleared; a Custodian condition check clears it.
+        if ($respectPendingIssues && VehicleIssueReport::where('vehicle_id', $vehicleId)->whereIn('status', ['Pending', 'Under Review'])->exists()) {
+            return false;
         }
         $vehicle->update(['condition' => 'Good']);
-        $this->history($vehicle, 'Condition Updated', "{$vehicle->vehicle_name} is back to Good condition: its repair was verified and the ticket closed.", 'vehicles', $vehicle->vehicle_id, $request);
+        $this->history($vehicle, 'Condition Updated', "{$vehicle->vehicle_name} is back to Good condition: {$why}.", 'vehicles', $vehicle->vehicle_id, $request);
+        return true;
     }
 
     private function recomputeVehicleStatus(int $vehicleId, Request $request): void
