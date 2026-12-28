@@ -14,6 +14,7 @@ const location = (record) => [record.barangay_name, record.city_name, record.pro
 
 export function PlatformOverview({ barangays, openConcerns = 0, onNavigate }) {
   const [expanded, setExpanded] = useState(false);
+  const boundaries = barangays.filter((b) => b.boundary_status === 'needs_review');
   const live = barangays.filter((b) => b.admin_status === 'active');
   const waiting = barangays.filter((b) => b.admin_status === 'invited');
   const expired = barangays.filter((b) => b.admin_status === 'expired');
@@ -22,12 +23,14 @@ export function PlatformOverview({ barangays, openConcerns = 0, onNavigate }) {
     { label: 'Barangays live', value: `${live.length} of ${barangays.length}`, icon: 'pin', tab: 'barangays', filter: 'active', detail: 'Administrator has signed in' },
     { label: 'Invitations not accepted', value: waiting.length + expired.length, icon: 'mail', tab: 'users?invitation=pending', detail: expired.length ? `${expired.length} expired: resend or fix the email` : waiting.length ? 'Waiting for the first sign-in' : 'Nobody is waiting' },
     { label: 'Open concerns', value: openConcerns, icon: 'mail', tab: 'support', detail: openConcerns ? 'Public Support Center reports' : 'Nothing to answer' },
+    { label: 'Boundaries Needing Review', value: boundaries.length, icon: 'pin', tab: 'barangays', filter: 'boundary_review', detail: 'Candidate boundaries to verify' },
   ];
-  // Only things that need the Super Admin: expired invitations first, then open concerns. Barangays
+  // Only things that need the Super Admin: expired invitations first, then open concerns and boundaries. Barangays
   // nobody has been invited to yet are one line, not a row each; the list lives on Barangay Management.
   const items = [
     ...expired.map((b) => ({ key: `expired-${b.id}`, title: 'Invitation expired', detail: `${b.name}: ${b.admin_name ?? 'Administrator'}`, status: 'Invitation expired', tab: 'users?invitation=pending', action: 'Resend or fix email' })),
     ...(openConcerns ? [{ key: 'concerns', title: `${openConcerns} open concern${openConcerns === 1 ? '' : 's'}`, detail: 'Reports from the public Support Center', status: 'Open', tab: 'support', action: 'Answer' }] : []),
+    ...(boundaries.length ? [{ key: 'boundaries', title: `${boundaries.length} boundar${boundaries.length === 1 ? 'y' : 'ies'} to review`, detail: 'Outlines that are not reviewed do not block location pins', status: 'Needs Review', tab: 'barangays', filter: 'boundary_review', action: 'Open list' }] : []),
     ...waiting.map((b) => ({ key: `waiting-${b.id}`, title: 'Waiting for the first sign-in', detail: `${b.name}: ${b.admin_name ?? 'Administrator'}`, status: 'Invited', tab: 'users?invitation=pending', action: 'View' })),
     ...(none.length ? [{ key: 'none', title: `${none.length} barangay${none.length === 1 ? '' : 's'} with no Administrator yet`, detail: 'Create each Administrator when that barangay is ready to start', status: 'No Administrator', tab: 'barangays', filter: 'orphaned', action: 'Open list' }] : []),
   ];
@@ -40,7 +43,7 @@ export function PlatformOverview({ barangays, openConcerns = 0, onNavigate }) {
   return <div className="focus-dashboard sa-overview">
     <div className="focus-kpis" style={{ "--kpi-count": metrics.length }}>{metrics.map((metric) => <button key={metric.label} type="button" onClick={() => onNavigate(metric.tab, metric.filter)}><span className="focus-kpi-icon"><Icon name={metric.icon} size={20} /></span><span>{metric.label}<strong>{metric.value}</strong><small>{metric.detail}</small></span><Icon name="chevronRight" size={15} /></button>)}</div>
     <div className="focus-columns">
-      <section className="focus-card sa-queue"><header><div><h3>Needs your attention</h3><p>Invitations and concerns that are waiting on you.</p></div><span className="sa-count">{items.length}</span></header>
+      <section className="focus-card sa-queue"><header><div><h3>Needs your attention</h3><p>Invitations, concerns and boundaries that are waiting on you.</p></div><span className="sa-count">{items.length}</span></header>
         {!items.length ? <AdminEmptyState icon="checkCircle" title="You're up to date" description="Nothing is waiting for you." /> : <ul className="focus-tasks">{(expanded ? items : items.slice(0, 5)).map((item) => <li key={item.key}><div><strong>{item.title}</strong><span>{item.detail}</span><div className="sa-queue-meta"><StatusBadge value={item.status} />{item.date && <time>{formatDate(item.date)}</time>}</div></div><button type="button" onClick={() => onNavigate(item.tab, item.filter)}>{item.action} <Icon name="chevronRight" size={14} /></button></li>)}</ul>}
         {items.length > 5 && <button type="button" className="focus-more" onClick={() => setExpanded(!expanded)}>{expanded ? 'Show fewer' : `View all ${items.length}`}</button>}
       </section>

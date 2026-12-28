@@ -4,7 +4,7 @@ import api from '../api/axios';
 import { geoJsonToPolygons } from '../utils/boundary';
 
 // The barangay's outline on a map.
-export default function BarangayBoundaryMap({ barangay }) {
+export default function BarangayBoundaryMap({ barangay, children }) {
   const [loaded, setLoaded] = useState(null);
   const [failed, setFailed] = useState(false);
 
@@ -14,7 +14,8 @@ export default function BarangayBoundaryMap({ barangay }) {
       .then(({ data }) => { if (current) setLoaded(data); })
       .catch(() => { if (current) setFailed(true); });
     return () => { current = false; };
-  }, [barangay.id]);
+    // Reload after a candidate is saved, confirmed or discarded.
+  }, [barangay.id, barangay.pending_boundary, barangay.boundary_status]);
 
   const geometry = barangay.pending_boundary ?? loaded?.boundary;
   const polygons = useMemo(() => geoJsonToPolygons(geometry), [geometry]);
@@ -34,6 +35,7 @@ export default function BarangayBoundaryMap({ barangay }) {
           {failed ? 'The map outline could not be loaded.' : loaded ? 'No outline is available for this barangay yet.' : 'Loading the map…'}
         </p>
       )}
+      {children}
     </section>
   );
 }
