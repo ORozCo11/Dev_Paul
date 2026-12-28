@@ -106,6 +106,12 @@ class Vehicle extends Model
         return $this->criticality ?: ($this->category?->default_criticality ?: 'Normal');
     }
 
+    // Notes still current: those written since the vehicle was last confirmed ready.
+    public function readinessNotes()
+    {
+        return $this->hasMany(VehicleReadinessNote::class, 'vehicle_id', 'vehicle_id')->whereNull('cleared_at')->latest('id');
+    }
+
     public function readinessChecks()
     {
         return $this->hasMany(VehicleReadinessCheck::class, 'vehicle_id', 'vehicle_id');

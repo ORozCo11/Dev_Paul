@@ -262,6 +262,8 @@ class FleetController extends Controller
                     : 0,
                 // Salvage Inventory: the Admin's decommission requests waiting for a decision, and for a mechanic the
                 // decommissioned vehicles that still have no parts listed (and were not marked "no usable parts").
+                // Vehicles verified ready to respond right now (what the Ready to Respond page lists).
+                'vehiclesReady' => $readinessSummary['verified_ready'],
                 // Vehicles that are not verified ready to respond right now (what the Not Ready to Respond page lists).
                 'vehiclesNotReady' => max(0, $readinessSummary['operational_total'] - $readinessSummary['verified_ready']),
                 // The Custodian's readiness to-do list: vehicles whose check is missing, expired or failed.
@@ -1011,7 +1013,7 @@ class FleetController extends Controller
     {
         $this->syncVehicleStatuses();
         $user = $request->user();
-        $query = Vehicle::with(['category', 'archivedBy']);
+        $query = Vehicle::with(['category', 'archivedBy', 'readinessNotes.author:id,name']);
 
         // Every role in the barangay sees the whole fleet here (the barangay
         // scope on Vehicle already keeps other barangays out) — Maintenance
@@ -1276,8 +1278,10 @@ class FleetController extends Controller
 
         $sums = \App\Models\SalvagePart::selectRaw('vehicle_id, COUNT(*) as part_lines, SUM(quantity) as listed, SUM(quantity_available) as in_stock')->groupBy('vehicle_id')->get()->keyBy('vehicle_id');
 
+        $photos = \App\Models\VehicleDecommissionPhoto::orderBy('id')->get()->groupBy('vehicle_id');
+
         return Vehicle::with('category')->where(fn ($q) => $q->whereHas('decommission', fn ($d) => $d->whereIn('status', ['Proposed', 'Declined']))->orWhere('status', 'Decommissioned'))
-            ->get()->map(function (Vehicle $v) use ($sums) {
+            ->get()->map(function (Vehicle $v) use ($sums, $photos) {
                 $approved = $v->status === 'Decommissioned';
 
                 return [
@@ -1291,6 +1295,7 @@ class FleetController extends Controller
                     'reason' => $approved ? ($v->decommission_proposal_reason ?: $v->decommission_reason) : $v->decommission_proposal_reason,
                     'decision_at' => $approved ? $v->decommissioned_at : $v->decommission_declined_at,
                     'decline_reason' => $v->decommission_decline_reason,
+                    'photos' => ($photos[$v->vehicle_id] ?? collect())->pluck('file_url')->all(),
                     'parts_logged' => (int) ($sums[$v->vehicle_id]->part_lines ?? 0),
                     'units_listed' => (int) ($sums[$v->vehicle_id]->listed ?? 0), 'units_in_stock' => (int) ($sums[$v->vehicle_id]->in_stock ?? 0),
                     'salvage_completed_at' => $v->salvage_completed_at,
@@ -1308,7 +1313,17 @@ class FleetController extends Controller
         abort_if($vehicle->decommission_status === 'Proposed', 422, 'A decommission request for this vehicle is already waiting for the Admin.');
         $open = MaintenanceTicket::where('vehicle_id', $vehicle->vehicle_id)->whereNotIn('status', ['Closed', 'Cancelled', 'Declined'])->count();
         abort_if($open > 0, 422, 'Close or cancel this vehicle\'s open ticket(s) before proposing to decommission it.');
-        $data = $request->validate(['reason' => ['required', 'string', 'min:5', 'max:5000']]);
+        $data = $request->validate([
+            'reason' => ['required', 'string', 'min:5', 'max:5000'],
+            'photos' => ['nullable', 'array', 'max:5'],
+            'photos.*' => ['image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
+        ]);
+
+        // A new request starts with its own pictures, not those of an earlier declined one.
+        $this->removeDecommissionPhotos($vehicle);
+        foreach ($request->file('photos', []) as $photo) {
+            \App\Models\VehicleDecommissionPhoto::create(['vehicle_id' => $vehicle->vehicle_id, 'file_url' => $this->storeUploadedImage($photo, 'decommission-photos')]);
+        }
 
         $vehicle->update([
             'decommission_status' => 'Proposed',
@@ -1329,10 +1344,19 @@ class FleetController extends Controller
     {
         $this->requireAbility($request, 'vehicle.decommission_propose');
         abort_unless($vehicle->decommission_status === 'Proposed', 422, 'There is no pending decommission request for this vehicle.');
+        $this->removeDecommissionPhotos($vehicle);
         $vehicle->update(['decommission_status' => null, 'decommission_proposal_reason' => null, 'decommission_proposed_by' => null, 'decommission_proposed_at' => null]);
         $this->history($vehicle, 'Decommission Withdrawn', "The decommission request for {$vehicle->vehicle_name} was withdrawn.", 'vehicles', $vehicle->vehicle_id, $request);
 
         return response()->json($vehicle->fresh(['category']));
+    }
+
+    private function removeDecommissionPhotos(Vehicle $vehicle): void
+    {
+        foreach (\App\Models\VehicleDecommissionPhoto::where('vehicle_id', $vehicle->vehicle_id)->get() as $photo) {
+            \App\Models\ManagedFile::removeReference($photo->file_url);
+            $photo->delete();
+        }
     }
 
     /** The Admin says no. The vehicle stays in service and the Custodian is told why. */
@@ -1416,6 +1440,29 @@ class FleetController extends Controller
      * proof that it will actually start, move, and do its job — not just that
      * it has no open repair.
      */
+    public function storeReadinessNote(Request $request, Vehicle $vehicle)
+    {
+        $this->requireAbility($request, 'vehicle.readiness_note');
+        $data = $request->validate(['note' => ['required', 'string', 'max:500']]);
+
+        $note = $vehicle->readinessNotes()->create(['user_id' => $request->user()->id, 'note' => trim($data['note'])]);
+        $this->log($request, 'Readiness Note', 'Vehicle Management', $vehicle->vehicle_id, "Note added for {$vehicle->vehicle_name}");
+
+        return response()->json($note->load('author:id,name'), 201);
+    }
+
+    public function deleteReadinessNote(Request $request, Vehicle $vehicle, int $note)
+    {
+        $this->requireAbility($request, 'vehicle.readiness_note');
+        $entry = $vehicle->readinessNotes()->findOrFail($note);
+        abort_unless($entry->user_id === $request->user()->id || $request->user()->hasRole('Admin'), 403, 'Only the writer or the Admin can remove this note.');
+
+        $entry->delete();
+        $this->log($request, 'Readiness Note', 'Vehicle Management', $vehicle->vehicle_id, "Note removed for {$vehicle->vehicle_name}");
+
+        return response()->json(['deleted' => true]);
+    }
+
     public function storeReadinessCheck(Request $request, Vehicle $vehicle)
     {
         return DB::transaction(function () use ($request, $vehicle) {
@@ -1563,6 +1610,8 @@ class FleetController extends Controller
         ]);
 
         $vehicle->update(['readiness_invalidated_at' => null]);
+        // The not-ready remarks no longer apply once the vehicle is confirmed ready.
+        $vehicle->readinessNotes()->update(['cleared_at' => now()]);
         $check = VehicleReadinessCheck::create([
             'vehicle_id' => $vehicle->vehicle_id,
             'checked_by' => $request->user()->id,
@@ -1730,7 +1779,7 @@ class FleetController extends Controller
             return collect();
         }
 
-        $query = VehicleConditionCheck::with(['vehicle.category', 'checkedBy', 'resultingTicket:ticket_id,barangay_number,status,ticket_title']);
+        $query = VehicleConditionCheck::with(['vehicle.category', 'checkedBy', 'resultingTicket:ticket_id,barangay_number,status,ticket_title,ticket_description']);
 
         $query->when($request->filled('vehicle_id'), fn ($q) => $q->where('vehicle_id', $request->vehicle_id))
             ->when($request->filled('condition_result'), fn ($q) => $q->where('condition_result', $request->condition_result));

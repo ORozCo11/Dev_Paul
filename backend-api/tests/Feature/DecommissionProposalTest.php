@@ -9,6 +9,8 @@ use App\Models\Vehicle;
 use App\Models\VehicleCategory;
 use App\Models\VehicleMaintenanceSchedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 use Laravel\Sanctum\Sanctum;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
@@ -188,5 +190,25 @@ class DecommissionProposalTest extends TestCase
 
         $this->propose()->assertOk();
         $this->assertSame('Request already sent to the Admin', $reason());
+    }
+
+    #[Test]
+    public function photos_sent_with_the_request_reach_the_admin_and_go_when_it_is_withdrawn(): void
+    {
+        Storage::fake('local');
+        $png = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhWpiEQAAAABJRU5ErkJggg==');
+        Sanctum::actingAs($this->mechanic, ['*']);
+        $url = "/api/vehicles/{$this->vehicle->vehicle_id}/decommission-proposal";
+        $this->post($url, ['reason' => 'Frame is rusted through.', 'photos' => [UploadedFile::fake()->createWithContent('frame.png', $png)]], ['Accept' => 'application/json'])->assertOk();
+
+        Sanctum::actingAs($this->admin, ['*']);
+        $photos = $this->getJson('/api/decommission-requests')->assertOk()->json('0.photos');
+        $this->assertCount(1, $photos);
+        $this->assertStringContainsString('signature=', $photos[0]);
+        $this->assertCount(1, Storage::disk('local')->files('decommission-photos'));
+
+        Sanctum::actingAs($this->mechanic, ['*']);
+        $this->putJson("{$url}/withdraw")->assertOk();
+        $this->assertCount(0, Storage::disk('local')->files('decommission-photos'));
     }
 }

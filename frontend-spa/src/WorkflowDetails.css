@@ -20,7 +20,7 @@ html .ticket-overview-status-text > span[style] {
 .sa-barangay-page-header { padding-bottom: 20px; border-bottom: 1px solid var(--border-subtle, #dbe5f3); }
 .sa-barangay-page-header h2 { margin: 18px 0 4px; }
 .sa-barangay-page-header p { margin: 0; color: var(--text-muted, #64748b); }
-.sa-barangay-page-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 40px; padding-top: 24px; }
+.sa-barangay-page-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; padding-top: 24px; }
 .sa-barangay-page-grid .sa-detail-list { margin: 0; align-content: start; }
 .sa-barangay-page-grid .sa-detail-section { margin: 0; padding: 0; border: 0; }
 .lr-side-column { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
@@ -49,11 +49,17 @@ html .ticket-overview-status-text > span[style] {
 }
 
 /* Barangay detail: details + registration code on the left, users on the right. */
-.sa-barangay-page-grid > .sa-detail-list, .sa-barangay-page-grid > .sa-detail-section { grid-column: 1; }
-.sa-barangay-page-grid > .sa-barangay-users { grid-column: 2; grid-row: 1 / span 3; }
+/* Barangay page: details on the left; its users and its boundary map on the right. */
+.sa-barangay-layout { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 40px; align-items: start; }
+.sa-barangay-side { display: grid; gap: 24px; min-width: 0; }
+.superadmin-shell .sa-barangay-side .sa-barangay-users { margin: 0; padding: 0; border: 0; }
+.sa-barangay-map h3 { margin: 0 0 12px; }
+/* isolation keeps the map tiles and controls below drawers and pop-ups */
+.sa-barangay-map-canvas { height: 340px; border-radius: 10px; isolation: isolate; }
+.sa-barangay-map-empty { margin: 0; padding: 40px 16px; text-align: center; color: var(--text-muted, #64748b); border: 1px dashed var(--border-subtle, #dbe5f3); border-radius: 10px; }
+@media (max-width: 900px) { .sa-barangay-layout { grid-template-columns: minmax(0, 1fr); } }
 .sa-barangay-user-list { list-style: none; margin: 12px 0 0; padding: 0; border: 1px solid var(--border-subtle, #dbe5f3); border-radius: 10px; overflow: hidden; }
 .sa-barangay-user-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; border-bottom: 1px solid var(--border-subtle, #e8eef7); }
 .sa-barangay-user-list li:last-child { border-bottom: 0; }
 .sa-barangay-user-list li > div { display: flex; flex-direction: column; min-width: 0; }
 .sa-barangay-user-list li span { color: var(--text-muted, #64748b); font-size: .78rem; }
-@media (max-width: 767px) { .sa-barangay-page-grid > .sa-barangay-users { grid-column: 1; grid-row: auto; } }

@@ -17586,6 +17586,10 @@ html[data-theme="dark"] .lr-outcome-form .lr-label { color: #e2e8f0; }
 .decom-banner-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 html[data-theme="dark"] .decom-banner { border-color: rgba(251, 191, 36, .4); background: rgba(217, 119, 6, .14); color: #fde68a; }
 html[data-theme="dark"] .decom-banner.is-declined { border-color: #334155; background: #1e293b; color: #cbd5e1; }
+/* Request decommissioning pop-up: roomier, with the Good-condition warning stacked instead of squeezed into columns. */
+.modal-box.decom-request-modal { width: min(720px, 96vw); }
+.decom-request-modal .notice.warning { flex-direction: column; align-items: stretch; gap: 8px; }
+.decom-request-modal textarea { min-height: 120px; }
 
 /* ===== UI review fixes (27 Nov 2026): contrast, dark-mode panels, phone touch targets ===== */
 
@@ -18092,3 +18096,41 @@ body:has(.modal-overlay .notice.error) .toast-notice.error { display: none; }
 /* Form side card: a vehicle without a photo shows a placeholder block instead of nothing. */
 .form-context-photo.is-placeholder { display: grid; place-items: center; margin: 14px 14px 0; padding: 0; min-height: 140px; border: 1px solid var(--border, #dbe5f3); border-radius: 10px; background: var(--surface-muted, #f1f5f9); color: #94a3b8; }
 :root[data-theme="dark"] .form-context-photo.is-placeholder { background: #1e293b; border-color: #334155; }
+
+/* Not Ready to Respond notes: a small counter beside the reason, the full list in a pop-up. */
+.rn-reason { display: inline-flex; align-items: center; gap: 8px; }
+html .table-shell button.rn-count { flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 26px; height: 22px; min-height: 0; padding: 0 7px; border: 0 !important; border-radius: 999px; background: #e0ecff !important; box-shadow: none; color: #1d4ed8; font-size: 0.72rem; font-weight: 700; line-height: 1; cursor: pointer; }
+html .table-shell button.rn-count:hover { background: #cfe0ff !important; color: #1d4ed8; }
+.rn-panel form { display: flex; flex-direction: column; align-items: flex-end; gap: 10px; }
+.rn-panel textarea { width: 100%; box-sizing: border-box; min-height: 84px; resize: vertical; }
+.rn-list { list-style: none; margin: 16px 0 0; padding: 0; max-height: 300px; overflow-y: auto; border-top: 1px solid var(--border-subtle, #e2e8f0); }
+.rn-list li { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--border-subtle, #e2e8f0); }
+.rn-list p { margin: 0 0 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.rn-list small { color: #64748b; }
+html .rn-panel button.rn-remove { flex: none; padding: 6px; min-height: 0; background: none; border: 0; color: #dc2626; cursor: pointer; }
+.rn-empty { margin: 16px 0 0; text-align: center; }
+.rn-reason-box { margin-bottom: 14px; padding: 10px 12px; border-left: 3px solid #2563eb; border-radius: 6px; background: rgba(37, 99, 235, 0.08); }
+.rn-reason-box small { display: block; margin-bottom: 2px; color: #64748b; font-weight: 600; }
+.rn-reason-box p { margin: 0; overflow-wrap: anywhere; }
+
+/* The Filter button that applies the filters beside it. */
+html .filter-bar-container > .filter-apply-btn.deferred-apply { align-self: flex-end; }
+html .panel-header-bar .inline-table-filters > .filter-apply-btn.deferred-apply,
+html .readiness-bulkbar .filter-apply-btn.deferred-apply,
+html .panel-header-bar > .filter-apply-btn.deferred-apply { min-width: 0; min-height: 32px; padding: 0 16px; background: #fff; border: 1px solid #2563eb; color: #1d4ed8; }
+html .filter-apply-btn.deferred-apply:disabled { opacity: 0.55; cursor: default; }
+
+/* Row buttons sit under their centred "Action" heading. */
+html td.cell-center > .row-actions { justify-content: center; }
+html .panel-header-bar .filter-apply-btn.deferred-apply { background: #fff !important; color: #1d4ed8 !important; }
+.rn-panel .rn-error { align-self: flex-start; margin: -4px 0 0; color: #dc2626; font-size: 0.8rem; font-weight: 600; }
+
+/* Report tables fit the page: tighter cells, long text wraps. */
+.report-document .report-document-table th, .report-document .report-document-table td { padding: 7px 6px; font-size: .7rem; overflow-wrap: break-word; }
+
+/* Photos on a decommission request. */
+.dcm-photos { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 6px; }
+.dcm-photos figure { position: relative; margin: 0; }
+.dcm-photos img { display: block; width: 92px; height: 92px; object-fit: cover; border-radius: 8px; border: 1px solid #dbe3ed; }
+html .dcm-photos figure button { position: absolute; top: -7px; right: -7px; width: 22px; height: 22px; min-height: 0; padding: 0; border: 0; border-radius: 999px; background: #dc2626; color: #fff; font-size: 14px; line-height: 1; cursor: pointer; }
+.dcm-add { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; width: 92px; height: 92px; border: 1px dashed #93b4f5; border-radius: 8px; color: #2563eb; font-size: 0.75rem; font-weight: 600; cursor: pointer; }

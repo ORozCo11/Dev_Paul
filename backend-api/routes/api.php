@@ -153,6 +153,8 @@ Route::middleware(['auth:sanctum', EnsureUserIsActive::class, \App\Http\Middlewa
     Route::post('/vehicles/{vehicle}/request-inspection', [FleetController::class, 'requestInspection']);
     Route::post('/vehicles/readiness-check-bulk', [FleetController::class, 'bulkReadinessCheck']);
     Route::post('/vehicles/{vehicle}/readiness-check', [FleetController::class, 'storeReadinessCheck']);
+    Route::post('/vehicles/{vehicle}/readiness-notes', [FleetController::class, 'storeReadinessNote']);
+    Route::delete('/vehicles/{vehicle}/readiness-notes/{note}', [FleetController::class, 'deleteReadinessNote']);
     Route::put('/vehicles/{vehicle}/mark-available', [FleetController::class, 'markVehicleAvailable']);
     Route::get('/vehicles/{vehicle}/open-tickets', [TicketController::class, 'openTicketsForVehicle']);
     Route::get('/vehicles/{vehicle}/recurrence', [FleetController::class, 'checkVehicleRecurrence']);

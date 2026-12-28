@@ -160,7 +160,7 @@ class ConvertDueSchedulesToTickets extends Command
                 'vehicle_id' => $vehicle->vehicle_id,
                 'created_by' => $custodian->id,
                 'ticket_title' => $ticketTitle,
-                'ticket_description' => ($direct ? "Created from the approved Scheduled Service #{$schedule->schedule_id}, due {$schedule->scheduled_date}." : "Auto-proposed from Maintenance Schedule #{$schedule->schedule_id}, due {$schedule->scheduled_date}.")
+                'ticket_description' => ($direct ? "Created from the approved Scheduled Service #{$schedule->display_number}, due {$schedule->scheduled_date}." : "Auto-proposed from Maintenance Schedule #{$schedule->display_number}, due {$schedule->scheduled_date}.")
                     . ($schedule->notes ? " Notes: {$schedule->notes}" : ''),
                 'priority' => $this->priorityFor($schedule->maintenance_type),
                 'status' => $direct ? 'Active' : 'Pending Approval',
@@ -173,7 +173,7 @@ class ConvertDueSchedulesToTickets extends Command
             if ($direct) {
                 $ticket->forceFill(['decision_revision' => 1, 'decision_history' => [[
                     'at' => now()->toIso8601String(), 'name' => $admin->name, 'user_id' => $admin->id, 'event' => 'Approved',
-                    'details' => ['via' => "Approved Scheduled Service #{$schedule->schedule_id}", 'assigned_mechanics' => [$mechanic->id]],
+                    'details' => ['via' => "Approved Scheduled Service #{$schedule->display_number}", 'assigned_mechanics' => [$mechanic->id]],
                 ]]])->save();
             }
 
@@ -208,8 +208,8 @@ class ConvertDueSchedulesToTickets extends Command
                 'module' => 'Maintenance Tickets',
                 'affected_record_id' => (string) $ticket->ticket_id,
                 'details' => $direct
-                    ? "Ticket #{$ticket->display_number} created Active from the approved Scheduled Service #{$schedule->schedule_id} ({$vehicle->vehicle_name}) and assigned to {$mechanic->name}."
-                    : "Ticket #{$ticket->display_number} auto-proposed (Pending Approval) from due Maintenance Schedule #{$schedule->schedule_id} ({$vehicle->vehicle_name}) — awaiting Admin review.",
+                    ? "Ticket #{$ticket->display_number} created Active from the approved Scheduled Service #{$schedule->display_number} ({$vehicle->vehicle_name}) and assigned to {$mechanic->name}."
+                    : "Ticket #{$ticket->display_number} auto-proposed (Pending Approval) from due Maintenance Schedule #{$schedule->display_number} ({$vehicle->vehicle_name}) — awaiting Admin review.",
                 'barangay_id' => $vehicle->barangay_id,
             ]);
 

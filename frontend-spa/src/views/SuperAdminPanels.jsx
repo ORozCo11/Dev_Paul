@@ -1,4 +1,5 @@
 import SearchableSelect from '../components/SearchableSelect';
+import DeferredFilters from '../components/DeferredFilters';
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import api from '../api/axios';
@@ -13,7 +14,6 @@ const location = (record) => [record.barangay_name, record.city_name, record.pro
 
 export function PlatformOverview({ barangays, openConcerns = 0, onNavigate }) {
   const [expanded, setExpanded] = useState(false);
-  const boundaries = barangays.filter((b) => b.boundary_status === 'needs_review');
   const live = barangays.filter((b) => b.admin_status === 'active');
   const waiting = barangays.filter((b) => b.admin_status === 'invited');
   const expired = barangays.filter((b) => b.admin_status === 'expired');
@@ -22,14 +22,12 @@ export function PlatformOverview({ barangays, openConcerns = 0, onNavigate }) {
     { label: 'Barangays live', value: `${live.length} of ${barangays.length}`, icon: 'pin', tab: 'barangays', filter: 'active', detail: 'Administrator has signed in' },
     { label: 'Invitations not accepted', value: waiting.length + expired.length, icon: 'mail', tab: 'users?invitation=pending', detail: expired.length ? `${expired.length} expired: resend or fix the email` : waiting.length ? 'Waiting for the first sign-in' : 'Nobody is waiting' },
     { label: 'Open concerns', value: openConcerns, icon: 'mail', tab: 'support', detail: openConcerns ? 'Public Support Center reports' : 'Nothing to answer' },
-    { label: 'Boundaries Needing Review', value: boundaries.length, icon: 'pin', tab: 'barangays', filter: 'boundary_review', detail: 'Candidate boundaries to verify' },
   ];
-  // Only things that need the Super Admin: expired invitations first, then open concerns and boundaries. Barangays
+  // Only things that need the Super Admin: expired invitations first, then open concerns. Barangays
   // nobody has been invited to yet are one line, not a row each; the list lives on Barangay Management.
   const items = [
     ...expired.map((b) => ({ key: `expired-${b.id}`, title: 'Invitation expired', detail: `${b.name}: ${b.admin_name ?? 'Administrator'}`, status: 'Invitation expired', tab: 'users?invitation=pending', action: 'Resend or fix email' })),
     ...(openConcerns ? [{ key: 'concerns', title: `${openConcerns} open concern${openConcerns === 1 ? '' : 's'}`, detail: 'Reports from the public Support Center', status: 'Open', tab: 'support', action: 'Answer' }] : []),
-    ...boundaries.map((b) => ({ key: `boundary-${b.id}`, title: 'Review candidate boundary', detail: b.name, status: 'Needs Review', date: b.updated_at, tab: 'barangays', filter: 'boundary_review', action: 'Review' })),
     ...waiting.map((b) => ({ key: `waiting-${b.id}`, title: 'Waiting for the first sign-in', detail: `${b.name}: ${b.admin_name ?? 'Administrator'}`, status: 'Invited', tab: 'users?invitation=pending', action: 'View' })),
     ...(none.length ? [{ key: 'none', title: `${none.length} barangay${none.length === 1 ? '' : 's'} with no Administrator yet`, detail: 'Create each Administrator when that barangay is ready to start', status: 'No Administrator', tab: 'barangays', filter: 'orphaned', action: 'Open list' }] : []),
   ];
@@ -42,7 +40,7 @@ export function PlatformOverview({ barangays, openConcerns = 0, onNavigate }) {
   return <div className="focus-dashboard sa-overview">
     <div className="focus-kpis" style={{ "--kpi-count": metrics.length }}>{metrics.map((metric) => <button key={metric.label} type="button" onClick={() => onNavigate(metric.tab, metric.filter)}><span className="focus-kpi-icon"><Icon name={metric.icon} size={20} /></span><span>{metric.label}<strong>{metric.value}</strong><small>{metric.detail}</small></span><Icon name="chevronRight" size={15} /></button>)}</div>
     <div className="focus-columns">
-      <section className="focus-card sa-queue"><header><div><h3>Needs your attention</h3><p>Invitations, concerns and boundaries that are waiting on you.</p></div><span className="sa-count">{items.length}</span></header>
+      <section className="focus-card sa-queue"><header><div><h3>Needs your attention</h3><p>Invitations and concerns that are waiting on you.</p></div><span className="sa-count">{items.length}</span></header>
         {!items.length ? <AdminEmptyState icon="checkCircle" title="You're up to date" description="Nothing is waiting for you." /> : <ul className="focus-tasks">{(expanded ? items : items.slice(0, 5)).map((item) => <li key={item.key}><div><strong>{item.title}</strong><span>{item.detail}</span><div className="sa-queue-meta"><StatusBadge value={item.status} />{item.date && <time>{formatDate(item.date)}</time>}</div></div><button type="button" onClick={() => onNavigate(item.tab, item.filter)}>{item.action} <Icon name="chevronRight" size={14} /></button></li>)}</ul>}
         {items.length > 5 && <button type="button" className="focus-more" onClick={() => setExpanded(!expanded)}>{expanded ? 'Show fewer' : `View all ${items.length}`}</button>}
       </section>
@@ -145,7 +143,7 @@ export function UsersTab({ users, onChangeRole, onToggleActive, onResend, onSend
       <button className="ghost-button sa-icon-button sa-icon-mail" type="button" aria-label={`Email ${account.name}`} title="Send email" onClick={() => setEmailing(account)}><Icon name="mail" size={17} /></button>
     </div> },
   ];
-  return <div className="superadmin-tab"><AdminManagementCard title="User accounts" description="Change a role, resend credentials, deactivate or e-mail an account." toolbar={<><LocalSearchInput value={search} onChange={(next) => setSearch(/^\s*\d+\s*$/.test(next) ? '' : next)} placeholder="Search user or email..." /><AdminFilterField label="Barangay"><SearchableSelect value={barangay} onChange={(event) => setBarangay(event.target.value)}><option value="">All Barangays</option>{barangayOptions.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</SearchableSelect></AdminFilterField><AdminFilterField label="Role"><SearchableSelect value={role} onChange={(event) => setRole(event.target.value)}><option value="">All Roles</option>{ROLES.map((name) => <option key={name}>{name}</option>)}</SearchableSelect></AdminFilterField><AdminFilterField label="Account status"><SearchableSelect value={status} onChange={(event) => setStatus(event.target.value)}><option value="">All Statuses</option>{['Active', 'Not signed in yet', 'Invited', 'Invitation expired', 'Deactivated'].map((name) => <option key={name}>{name}</option>)}</SearchableSelect></AdminFilterField></>}>
+  return <div className="superadmin-tab"><AdminManagementCard title="User accounts" description="Change a role, resend credentials, deactivate or e-mail an account." toolbar={<><LocalSearchInput value={search} onChange={(next) => setSearch(/^\s*\d+\s*$/.test(next) ? '' : next)} placeholder="Search user or email..." /><DeferredFilters fields={{ barangay: [barangay, setBarangay], role: [role, setRole], status: [status, setStatus] }}>{(draft, change) => (<><AdminFilterField label="Barangay"><SearchableSelect value={draft.barangay} onChange={(event) => change({ barangay: event.target.value })}><option value="">All Barangays</option>{barangayOptions.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</SearchableSelect></AdminFilterField><AdminFilterField label="Role"><SearchableSelect value={draft.role} onChange={(event) => change({ role: event.target.value })}><option value="">All Roles</option>{ROLES.map((name) => <option key={name}>{name}</option>)}</SearchableSelect></AdminFilterField><AdminFilterField label="Account status"><SearchableSelect value={draft.status} onChange={(event) => change({ status: event.target.value })}><option value="">All Statuses</option>{['Active', 'Not signed in yet', 'Invited', 'Invitation expired', 'Deactivated'].map((name) => <option key={name}>{name}</option>)}</SearchableSelect></AdminFilterField></>)}</DeferredFilters></>}>
     <BarangayGroups accounts={visible} columns={columns.filter((column) => column.label !== 'Barangay')} filtering={Boolean(search.trim() || barangay || role || status)} sig={[search, barangay, role, status].join('|')} toggled={toggled} setToggled={setToggled} />
   </AdminManagementCard>{emailing && <MessageEmail account={emailing} onSend={onSendEmail} onClose={() => setEmailing(null)} />}{fixingEmail && <ChangeEmailDrawer account={fixingEmail} onSubmit={onChangeEmail} onClose={() => setFixingEmail(null)} />}{editing && <AdminActionDrawer title="Edit account role" description="Review this account's access before saving." onClose={() => setEditing(null)}><AdminIdentity name={editing.name} email={editing.email} /><form className="sa-role-form" onSubmit={requestRoleChange}><p>Current roles: <strong>{effectiveRoles(editing).join(', ')}</strong></p><AdminFilterField label="New role"><SearchableSelect value={nextRole} onChange={(event) => setNextRole(event.target.value)}>{ROLES.map((name) => <option key={name}>{name}</option>)}</SearchableSelect></AdminFilterField><p className="muted">Saving replaces the account's current roles. Last-Administrator and account restrictions still apply.</p><div className="sa-row-actions"><button type="button" className="ghost-button cancel-btn" onClick={() => setEditing(null)}>Cancel</button><button type="submit" className="primary-button" disabled={nextRole === editing.role && effectiveRoles(editing).length === 1}>Save Role</button></div></form></AdminActionDrawer>}</div>;
 }

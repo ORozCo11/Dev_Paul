@@ -1,4 +1,5 @@
 import SearchableSelect from '../components/SearchableSelect';
+import DeferredFilters from '../components/DeferredFilters';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../api/axios';
@@ -122,7 +123,7 @@ export default function SupportCenterTab({ onRequestConfirmation, onSuccess, onO
     <AdminManagementCard title="Concern reports" description="Public concerns sent through the Support Center." className="sa-support-card"
       summary={<><div className="sa-support-summary"><strong>{openReports.length} open {openReports.length === 1 ? 'concern' : 'concerns'}</strong><span>Public submissions for platform review. <Link to="/support">Open public Support Center</Link></span></div>
         <div className="sa-segments sa-support-views">{[['open', 'Open Concerns', openReports.length], ['history', 'Concern History', history.length]].map(([key, label, count]) => <button key={key} type="button" aria-pressed={view === key} onClick={() => { setView(key); setSelectedId(null); }}>{label}<span>{count}</span></button>)}</div></>}
-      toolbar={<><LocalSearchInput value={search} onChange={setSearch} placeholder="Search concern, barangay, or reporter..." />{view === 'history' && <AdminFilterField label="Show"><SearchableSelect value={historyFilter} onChange={(event) => setHistoryFilter(event.target.value)}><option value="">Resolved and Deleted</option><option>Resolved</option><option>Deleted</option></SearchableSelect></AdminFilterField>}</>}>
+      toolbar={<><LocalSearchInput value={search} onChange={setSearch} placeholder="Search concern, barangay, or reporter..." />{view === 'history' && <DeferredFilters fields={{ show: [historyFilter, setHistoryFilter] }}>{(draft, change) => (<AdminFilterField label="Show"><SearchableSelect value={draft.show} onChange={(event) => change({ show: event.target.value })}><option value="">Resolved and Deleted</option><option>Resolved</option><option>Deleted</option></SearchableSelect></AdminFilterField>)}</DeferredFilters>}</>}>
       {loading ? <p role="status">Loading concern reports…</p> : error ? <p role="alert">Concern reports could not be loaded. <button type="button" className="ghost-button" onClick={() => { setLoading(true); setRetry((value) => value + 1); }}>Try again</button></p> : <PaginatedTable rows={visible}
         emptyMessage={view === 'open' ? 'No open concerns' : 'No concern history yet'}
         emptyDescription={view === 'open' ? 'New reports will appear here when submitted through the Support Center.' : 'Resolved and deleted concerns will appear here.'}

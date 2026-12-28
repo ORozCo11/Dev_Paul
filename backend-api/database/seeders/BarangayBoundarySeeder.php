@@ -12,9 +12,9 @@ class BarangayBoundarySeeder extends Seeder
     public function run(): void
     {
         // Run after PhilippineBarangaySeeder assigns the official codes. The
-        // old name-matched Mandaue file contains very coarse polygons and must
+        // old name-matched file contains very coarse polygons and must
         // never overwrite detailed references or administrator-reviewed maps.
-        $cityId = City::where('code', '072230000')->value('id');
+        $cityId = City::where('code', MunicipalityScopeSeeder::CITY_CODE)->value('id');
         if (!$cityId) return;
 
         $geography = app(BarangayGeography::class);
@@ -23,6 +23,6 @@ class BarangayBoundarySeeder extends Seeder
             $geography->attachBoundary($barangay);
             if ($barangay->wasChanged()) $count++;
         }
-        $this->command?->info("Code-matched Mandaue reference boundaries updated: {$count}.");
+        $this->command?->info("Code-matched Cebu City reference boundaries updated: {$count}.");
     }
 }

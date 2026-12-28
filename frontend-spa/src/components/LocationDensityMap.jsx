@@ -5,10 +5,6 @@ import TouchMapGuard from './TouchMapGuard';
 import { MapContainer, Marker, Polygon, Popup, TileLayer, Tooltip, useMap, ZoomControl } from 'react-leaflet';
 import { toPng } from 'html-to-image';
 import api from '../api/axios';
-import {
-  PAKNAAN_CENTER,
-  PAKNAAN_POLYGON,
-} from '../data/paknaanLocationDensity';
 import { BOUNDARY_REFERENCE_ATTRIBUTION, geoJsonToPolygons } from '../utils/boundary';
 import BoundaryMapDetails from './BoundaryMapDetails';
 import { lockBodyScroll } from '../utils/scrollLock';
@@ -120,12 +116,10 @@ function normalizeLocation(value = '') {
 // Vehicles whose recorded location does not match any known hub are still
 // pinned here so every vehicle is accounted for on the map.
 const FALLBACK_HUB = {
-  id: 'paknaan-area-unassigned',
-  name: 'Paknaan Area (Unassigned)',
-  address: 'Within Paknaan barangay boundary',
-  lat: PAKNAAN_CENTER.lat,
-  lng: PAKNAAN_CENTER.lng,
-  label: 'PK',
+  id: 'area-unassigned',
+  name: 'Unassigned Location',
+  address: 'Not matched to a saved location',
+  label: 'UL',
   matchNames: [],
 };
 
@@ -154,14 +148,14 @@ function findHubForVehicle(vehicle, hubs) {
   )) ?? null;
 }
 
-function groupVehiclesByHub(vehicles, hubs) {
+function groupVehiclesByHub(vehicles, hubs, center) {
   const groups = new Map();
 
   vehicles.forEach((vehicle) => {
     const matchedHub = findHubForVehicle(vehicle, hubs);
     const hub = (matchedHub && isValidCoordinate(matchedHub.lat) && isValidCoordinate(matchedHub.lng))
       ? matchedHub
-      : FALLBACK_HUB;
+      : { ...FALLBACK_HUB, lat: center.lat, lng: center.lng };
 
     const currentGroup = groups.get(hub.id) ?? { hub, vehicles: [] };
     currentGroup.vehicles.push(vehicle);
@@ -475,18 +469,18 @@ function LocationDensityMap({
 
   const hasBoundarySelection = boundaryOverride !== null;
   const hasBoundaryGeometry = Boolean(boundaryOverride?.geometry);
-  const boundaryLabel = boundaryOverride?.label ?? 'Paknaan';
+  const boundaryLabel = boundaryOverride?.label ?? 'Barangay';
   const barangayName = boundaryOverride?.barangayName ?? boundaryLabel;
   // Only the actual outline to draw — deliberately empty when a barangay
-  // was picked but has no boundary polygon on file (only Mandaue City
-  // barangays do today), rather than silently substituting Paknaan's shape.
+  // was picked but has no boundary polygon on file (some
+  // barangays may not have one).
   const boundaryPolygons = useMemo(() => {
     if (hasBoundarySelection && !hasBoundaryGeometry) return [];
     const overrideRings = geoJsonToPolygons(boundaryOverride?.geometry);
-    return overrideRings.length ? overrideRings : [[PAKNAAN_POLYGON]];
+    return overrideRings;
   }, [boundaryOverride, hasBoundarySelection, hasBoundaryGeometry]);
   // The map still needs *some* valid area to frame even when there's
-  // nothing to draw — keep the last known region (Paknaan) rather than an
+  // nothing to draw — fall back to the whole country rather than an
   // empty/invalid Leaflet bounds object.
   const boundaryBounds = useMemo(() => {
     return boundaryPolygons.length
@@ -494,7 +488,7 @@ function LocationDensityMap({
       : L.latLngBounds([[4.5, 116], [21.2, 127]]);
   }, [boundaryPolygons]);
   // Generous padding so panning/zooming still feels free within whichever
-  // area is selected, not just the original hand-tuned Paknaan box.
+  // area is selected.
   const boundaryMaxBounds = useMemo(() => boundaryBounds.pad(0.5), [boundaryBounds]);
   const boundaryCenter = useMemo(() => boundaryBounds.getCenter(), [boundaryBounds]);
 
@@ -514,7 +508,7 @@ function LocationDensityMap({
     () => Object.fromEntries(hubs.map((hub) => [hub.id, createHubIcon(hub.label, hub.isCustom)])),
     [hubs],
   );
-  const vehicleGroups = useMemo(() => groupVehiclesByHub(vehicles, hubs), [hubs, vehicles]);
+  const vehicleGroups = useMemo(() => groupVehiclesByHub(vehicles, hubs, boundaryCenter), [hubs, vehicles, boundaryCenter]);
   const vehicleIcons = useMemo(
     () => Object.fromEntries(
       vehicleGroups.map((group) => [group.hub.id, createVehicleDotIcon(group.vehicles.length)]),
@@ -660,7 +654,7 @@ function LocationDensityMap({
       </div>
       {hasBoundarySelection && !hasBoundaryGeometry && (
         <div className="location-density-notice info" role="status">
-          <span>No detailed boundary reference is available for {boundaryLabel}. Ask the system administrator to review its boundary.</span>
+          <span>No detailed boundary reference is available for {boundaryLabel}. Ask the system administrator to add one.</span>
         </div>
       )}
       {mapNotice && (
@@ -860,7 +854,7 @@ function LocationDensityMap({
               ref={nameInputRef}
               className="hub-modal-input"
               type="text"
-              placeholder="e.g. Paknaan Health Center"
+              placeholder="e.g. Lahug Health Center"
               value={hubNameDraft}
               onChange={(e) => setHubNameDraft(e.target.value)}
               onKeyDown={(e) => {

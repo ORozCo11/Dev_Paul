@@ -21,7 +21,8 @@ function Login() {
   const location = useLocation();
   const { login, token, user } = useContext(AuthContext);
   const [credentials, setCredentials] = useState({
-    email: 'superadmin@demotest.com',
+    // The invitation email's sign-in link carries the invited address; otherwise the field starts empty.
+    email: new URLSearchParams(location.search).get('email') ?? '',
     password: '',
   });
   const [rememberMe, setRememberMe] = useState(true);

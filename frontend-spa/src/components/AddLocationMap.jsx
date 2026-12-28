@@ -70,7 +70,7 @@ function ResizeMapOnContainerResize() {
 // drawn so it's obvious at a glance where a click will actually be accepted.
 export default function AddLocationMap({ marker, boundaryPolygons, onPick: onPickAnywhere, onOutside }) {
   const bounds = useMemo(() => boundaryPolygons.length ? L.latLngBounds(boundaryPolygons.flat(2)) : null, [boundaryPolygons]);
-  if (!bounds) return <p role="status">The selected barangay has no boundary reference yet. Ask the system administrator to review its boundary before adding a location.</p>;
+  if (!bounds) return <p role="status">The selected barangay has no boundary reference yet. Ask the system administrator to add it before adding a location.</p>;
   const initialCenter = bounds.getCenter();
   // A pin outside the barangay outline is refused: the marker stays where it was.
   const onPick = (point) => {

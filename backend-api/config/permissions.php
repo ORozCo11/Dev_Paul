@@ -37,6 +37,7 @@ return [
     'vehicle.decommission_view' => ['Admin', 'Maintenance Personnel'],
     'vehicle.decommission' => ['Admin'],
     'vehicle.readiness_check' => ['Custodian'],
+    'vehicle.readiness_note' => ['Admin', 'Custodian'],
     'vehicle.mark_available' => ['Admin', 'Custodian'],
     'vehicle.update_location' => ['Admin', 'Custodian'],
     // Custodian gets a "Vehicle History" sidebar entry (role-realignment

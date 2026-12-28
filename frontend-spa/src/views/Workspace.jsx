@@ -9,6 +9,7 @@ import { recordNumber, ticketNumber, ticketTitle } from '../utils/recordNumber';
 import CredentialsDialog from '../components/CredentialsDialog';
 import { reconcileDonorSections } from '../utils/donorSections';
 import LoadingOverlay from '../components/LoadingOverlay';
+import DeferredFilters from '../components/DeferredFilters';
 import EndImpersonationAction from '../components/EndImpersonationAction';
 import './TicketCreation.css';
 import './ConditionCheck.css';
@@ -81,7 +82,7 @@ const modulesByRole = {
       ['reports', 'Reports'],
     ] },
     { section: 'Reference', icon: 'list', items: [
-      ['categories', 'Vehicle Types'],
+      ['categories', 'Vehicle Categories'],
       ['logs', 'Activity Log'],
     ] },
   ],
@@ -497,8 +498,8 @@ function Workspace() {
     || (vehicleProfileId && 'Vehicle Profile')
     || (isNewTicketPage && 'Create New Ticket')
     || (ticketProfileId && 'Ticket Details')
-    || (isNewCategoryPage && 'Add Vehicle Type')
-    || (editCategoryId && 'Edit Vehicle Type')
+    || (isNewCategoryPage && 'Add Category')
+    || (editCategoryId && 'Edit Category')
     || (isNewSchedulePage && 'Add Maintenance Schedule')
     || (editScheduleId && 'Update Schedule')
     || (scheduleProfileId && 'Maintenance Schedule Details')
@@ -799,6 +800,9 @@ function Workspace() {
   // vehicle — offer the Readiness Check right then instead of making them
   // come back for a second visit. Holds the vehicle to check, or null.
   const [readinessPromptTarget, setReadinessPromptTarget] = useState(null);
+  const [readinessNoteTarget, setReadinessNoteTarget] = useState(null);
+  const [noteMissing, setNoteMissing] = useState(false);
+  const [noteToRemove, setNoteToRemove] = useState(null);
   // Readiness Check page: "show all vehicles" toggle and the vehicles ticked for a one-go confirmation.
   const [showAllReadiness, setShowAllReadiness] = useState(false);
   const [selectedReadiness, setSelectedReadiness] = useState([]);
@@ -853,13 +857,15 @@ function Workspace() {
   // is what actually clears the flag after a successful save (submitting
   // navigates away on its own, outside guardedNavigate), and also covers
   // navigating directly from one edit form straight into another.
+  // A form page that finishes by moving to another page wants its success notice
+  // to survive the route and module resets.
+  const [keepNotice, setKeepNotice] = useState(false);
   const routeStateKey = JSON.stringify([location.pathname, location.search]);
   const [previousRouteStateKey, setPreviousRouteStateKey] = useState(routeStateKey);
   if (previousRouteStateKey !== routeStateKey) {
     setPreviousRouteStateKey(routeStateKey);
     setHasUnsavedChanges(false);
-    setNotice(null);
-
+    if (keepNotice) setKeepNotice(false); else setNotice(null);
   }
   // Result of creating an account / re-sending credentials (temporary password shown once).
   const [credentialsResult, setCredentialsResult] = useState(null);
@@ -893,7 +899,7 @@ function Workspace() {
   const [filterDateEnd, setFilterDateEnd] = useState('');
 
   // Ticket Archives date/status filters
-  const [archiveDraft, setArchiveDraft] = useState({ start: '', end: '', status: '', quick: '' });
+  const [archiveQuick, setArchiveQuick] = useState('');
   const [archiveStart, setArchiveStart] = useState('');
   const [archiveEnd, setArchiveEnd] = useState('');
   const [archiveStatusFilter, setArchiveStatusFilter] = useState('');
@@ -913,9 +919,6 @@ function Workspace() {
   const [condFilterStartDate, setCondFilterStartDate] = useState('');
   const [condFilterEndDate, setCondFilterEndDate] = useState('');
   const [prefilledTicketData, setPrefilledTicketData] = useState(null);
-  // A form page that finishes by switching module wants its success notice to
-  // survive the module-change reset below.
-  const [keepNotice, setKeepNotice] = useState(false);
   // Pre-filled proposal data (from a flagged issue / condition check) only
   // lives while the ticket form is open — leaving it by ANY route (sidebar,
   // back button, submit) drops it so the next form never re-links stale data.
@@ -1148,7 +1151,7 @@ function Workspace() {
      setFilterDateEnd('');
      setCondFilterStartDate('');
      setCondFilterEndDate('');
-     setArchiveDraft({ start: '', end: '', status: '', quick: '' });
+     setArchiveQuick('');
      setArchiveStart('');
      setArchiveEnd('');
      setArchiveStatusFilter('');
@@ -1161,8 +1164,8 @@ function Workspace() {
     queueMicrotask(() => {
       if (cancelled) return;
       loadModule(activeModule)
-        // Condition Monitoring also shows each vehicle's next planned maintenance.
-        .then(() => (activeModule === 'conditions' ? loadModule('schedules') : undefined))
+        // Condition Monitoring also shows each vehicle's open repair tickets.
+        .then(() => (activeModule === 'conditions' ? loadModule('tickets') : undefined))
         .catch((error) => { if (!cancelled) showError(error, setNotice); })
         .finally(() => { lastLoadedAt.current = Date.now(); if (!cancelled) setLoading(false); });
 
@@ -1190,7 +1193,7 @@ function Workspace() {
       if (document.visibilityState !== 'visible' || Date.now() - lastLoadedAt.current < 60000) return;
       lastLoadedAt.current = Date.now();
       loadModule(activeModule)
-        .then(() => (activeModule === 'conditions' ? loadModule('schedules') : undefined))
+        .then(() => (activeModule === 'conditions' ? loadModule('tickets') : undefined))
         .then(() => loadModule('dashboard'))
         .catch(() => {});
     };
@@ -1385,12 +1388,6 @@ function Workspace() {
   // book a schedule directly again, this hands off straight to the real Add
   // Schedule form with the vehicle and a note already filled in; nothing is
   // booked until the form is actually submitted.
-  const handleSuggestScheduleFromCondition = (cond) => {
-    // Planned upkeep (an oil change and the like) is its own form: open Schedule a service with the vehicle chosen.
-    // Nothing is booked until the form is submitted.
-    setPrefilledScheduleData({ vehicle_id: cond.vehicle_id ?? cond.vehicle?.vehicle_id });
-    navigate(`${roleRoutes[user.role]}/schedules/new`);
-  };
 
   // Maintenance Personnel can't open a ticket — this points the Custodians at
   // the exact issue so they can propose one with everything already filled in.
@@ -1437,6 +1434,17 @@ function Workspace() {
       await api.post(`/vehicles/${vehicleId}/readiness-check`, payload);
       setNotice({ type: 'success', text: 'Readiness check recorded.' });
       setReadinessPromptTarget(null);
+      await refreshCurrent();
+    } catch (error) {
+      showError(error, setNotice);
+    }
+  };
+
+  const changeReadinessNotes = async (request, done) => {
+    setNotice(null);
+    try {
+      await request();
+      done?.();
       await refreshCurrent();
     } catch (error) {
       showError(error, setNotice);
@@ -1497,8 +1505,8 @@ function Workspace() {
       onConfirm: async () => {
         try {
           await api.delete(path);
-          // Archiving a vehicle and cancelling a schedule can be taken back right away.
-          const undoPath = /^\/vehicles\/\d+$/.test(path) || /^\/maintenance-schedules\/\d+$/.test(path) ? `${path}/restore` : null;
+          // Archiving a vehicle can be taken back right away. A cancelled schedule is restored from Show cancelled schedules.
+          const undoPath = /^\/vehicles\/\d+$/.test(path) ? `${path}/restore` : null;
           setNotice({
             type: 'success',
             text: success,
@@ -2081,7 +2089,7 @@ function Workspace() {
     }
 
     if (activeModule === 'users' && filterActive.length) {
-      result = result.filter((row) => filterActive.includes(row.is_active ? 'Active' : 'Inactive'));
+      result = result.filter((row) => filterActive.includes(accountStatus(row)));
     }
 
     if (activeModule === 'ticketVerifications' && filterVerdict.length) {
@@ -2450,15 +2458,9 @@ function Workspace() {
   // ColumnChooserButton/useColumnChooser below.
   const vehicleColumnDefs = (() => vehicleColumns(user, (row) => openVehicleProfile(row, 'edit'), deleteRecord, restoreRecord, filterStatus, openTicketProfile, (row) => setReadinessPromptTarget(row), vehicleView, setDecommissionTarget, {
     selected: selectedReadiness,
+    onEditNote: setReadinessNoteTarget,
     toggle: (id) => setSelectedReadiness((current) => (current.includes(id) ? current.filter((x) => x !== id) : [...current, id])),
-    onProposeRepair: (row) => { setPrefilledTicketData({ vehicle_id: row.vehicle_id, entry_mode: 'in_house' }); navigate(`${roleRoutes[user.role]}/tickets/new`); },
-  }).reduce((cols, col, i, all) => {
-    const eye = (row) => <button className="btn-view-action icon-btn" onClick={(e) => { e.stopPropagation(); openVehicleProfile(row); }} type="button" title="View vehicle" aria-label={`View ${row.vehicle_name}`}><Icon name="eye" size={14} /></button>;
-    if (col.key === 'action') cols.push({ ...col, render: (row) => <div className="row-actions">{eye(row)}{col.render(row)}</div> });
-    else cols.push(col);
-    if (i === all.length - 1 && !all.some((c) => c.key === 'action')) cols.push({ key: 'action', label: 'Action', locked: true, className: 'cell-center', render: (row) => <div className="row-actions">{eye(row)}</div> });
-    return cols;
-  }, []))();
+  }))();
   const vehicleColumnChooser = useColumnChooser(`vms_vehicle_columns_v4_${vehicleView}`, vehicleColumnDefs);
 
   // Every other module's table gets the same Choose Columns / drag-to-reorder
@@ -2479,9 +2481,6 @@ function Workspace() {
   const [pageNow] = useState(() => Date.now());
   const pageCharts = useMemo(() => {
     const countBy = (rows, keyOf) => { const map = new Map(); rows.forEach((row) => { const key = keyOf(row); if (key) map.set(key, (map.get(key) ?? 0) + 1); }); return [...map.entries()]; };
-    const fleet = (records.vehicles ?? []).filter((row) => row.readiness_state !== 'retired');
-    const ready = fleet.filter((row) => row.readiness_state === 'ready');
-    const notReady = fleet.filter((row) => row.readiness_state !== 'ready');
     // Condition Monitoring does not load the vehicle list itself; the shared lookup carries each vehicle's condition.
     const inService = (lookups.vehicles ?? []).filter((row) => !['Inactive', 'Decommissioned'].includes(row.status));
     const logs = records.logs ?? [];
@@ -2489,31 +2488,9 @@ function Workspace() {
     const users = records.users ?? [];
     const categories = records.categories ?? [];
 
-    const withTicket = notReady.filter((row) => row.open_ticket_id).length;
-    const noTicketRepair = notReady.filter((row) => !row.open_ticket_id && row.condition === 'Needs Repair').length;
-    const missing = notReady.filter((row) => !row.open_ticket_id && row.missing_parts?.length).length;
-    const stale = notReady.filter((row) => !row.open_ticket_id && row.condition !== 'Needs Repair' && !row.missing_parts?.length && row.readiness_state === 'stale').length;
-    const unchecked = Math.max(0, notReady.length - withTicket - noTicketRepair - missing - stale);
     const months = Array.from({ length: 6 }, (_, i) => { const d = new Date(pageNow); d.setDate(1); d.setMonth(d.getMonth() - (5 - i)); return d; });
 
     return {
-      ready: { title: 'Ready vehicles by category', note: `${ready.length} ready now`, type: 'bar', data: countBy(ready, (row) => row.category?.category_name ?? 'Unassigned').map(([label, value]) => ({ label, value })) },
-      notready: {
-        title: 'Why vehicles are not ready', note: `${notReady.length} not ready`, type: 'donut', center: notReady.length, centerSub: 'Not ready',
-        data: [
-          { label: 'Under repair (ticket)', value: withTicket, color: CHART.blue }, { label: 'Needs repair, no ticket', value: noTicketRepair, color: CHART.red },
-          { label: 'Missing part', value: missing, color: CHART.amber }, { label: 'Check expired', value: stale, color: CHART.purple }, { label: 'Not checked yet', value: unchecked, color: CHART.grey },
-        ],
-      },
-      readiness: {
-        title: 'Readiness at a glance', note: `${fleet.length} vehicles`, type: 'stacked',
-        data: [
-          { label: 'Checked', value: ready.length, color: CHART.green },
-          { label: 'Ready to check', value: fleet.filter((row) => row.readiness_state !== 'ready' && row.can_confirm_readiness !== false).length, color: CHART.blue },
-          { label: 'Ongoing ticket', value: fleet.filter((row) => row.can_confirm_readiness === false && row.open_ticket_id).length, color: CHART.amber },
-          { label: 'Needs repair', value: fleet.filter((row) => row.can_confirm_readiness === false && !row.open_ticket_id).length, color: CHART.red },
-        ],
-      },
       conditions: {
         title: 'Fleet condition', note: `${inService.length} vehicles in service`, type: 'donut', center: inService.length, centerSub: 'Vehicles',
         data: [
@@ -2543,27 +2520,23 @@ function Workspace() {
         data: months.map((d) => ({ label: d.toLocaleDateString('en-US', { month: 'short' }), value: archives.filter((row) => row.archived_at && new Date(row.archived_at).getFullYear() === d.getFullYear() && new Date(row.archived_at).getMonth() === d.getMonth()).length, color: CHART.green })),
       },
     };
-  }, [pageNow, records.vehicles, records.logs, records.ticketArchives, records.users, records.categories, lookups.vehicles]);
+  }, [pageNow, records.logs, records.ticketArchives, records.users, records.categories, lookups.vehicles]);
 
-  // The soonest open schedule (waiting for approval, or approved) for each vehicle.
-  const nextScheduleByVehicle = useMemo(() => {
-    const next = new Map();
-    (records.schedules ?? []).filter((row) => ['Pending Approval', 'Scheduled'].includes(row.status)).forEach((row) => {
-      const known = next.get(row.vehicle_id);
-      if (!known || String(row.scheduled_date) < String(known.scheduled_date)) next.set(row.vehicle_id, row);
-    });
-    return next;
-  }, [records.schedules]);
+  // Each vehicle's open repair tickets. Jobs made from a scheduled service belong on the Scheduled Services page.
+  const repairTicketsByVehicle = useMemo(() => {
+    const byVehicle = new Map();
+    (records.tickets ?? [])
+      .filter((ticket) => !['Closed', 'Cancelled', 'Declined'].includes(ticket.status))
+      .filter((ticket) => !(ticket.sub_issues?.length && ticket.sub_issues.every((sub) => sub.title === 'Scheduled Maintenance')))
+      .forEach((ticket) => byVehicle.set(ticket.vehicle_id, [...(byVehicle.get(ticket.vehicle_id) ?? []), ticket]));
+    return byVehicle;
+  }, [records.tickets]);
   const conditionColumnDefs = (() => conditionColumns(
-      user,
-      (row) => openVehicleProfile({ vehicle_id: row.vehicle_id ?? row.vehicle?.vehicle_id }),
-      (canDo(user, 'schedule.create') || canDo(user, 'schedule.suggest')) ? handleSuggestScheduleFromCondition : undefined,
-      (row) => nextScheduleByVehicle.get(row.vehicle_id ?? row.vehicle?.vehicle_id),
-      // Open the schedule's own page: switch the module first, or the list would stay on screen.
-      (schedule) => { setActiveModuleState('schedules'); navigate(`${roleRoutes[user.role]}/schedules/${schedule.schedule_id}`); },
+      (row) => repairTicketsByVehicle.get(row.vehicle_id ?? row.vehicle?.vehicle_id) ?? [],
+      openTicketProfile,
     ))();
-  const conditionColumnDefsWithNote = useMemo(() => withNoteColumn(conditionColumnDefs, (r) => r.observations, { label: 'Observations' }), [conditionColumnDefs]);
-  const conditionColumnChooser = useColumnChooser('vms_condition_columns_s3', conditionColumnDefsWithNote, ['plate']);
+  const conditionColumnDefsWithNote = useMemo(() => withNoteColumn(conditionColumnDefs, (r) => r.observations || r.resulting_ticket?.ticket_description, { label: 'Notes' }), [conditionColumnDefs]);
+  const conditionColumnChooser = useColumnChooser('vms_condition_columns_s5', conditionColumnDefsWithNote, ['plate']);
 
   const issueColumnDefs = (() => issueColumns(user.role, (row) => navigate(`${roleRoutes[user.role]}/issues/${row.issue_report_id}/edit`), handleCreateTicketFromIssue, setUserInfoTarget, (row) => navigate(`${roleRoutes[user.role]}/issues/${row.issue_report_id}`), deleteRecord, user, openTicketProfile, setDismissIssueTarget))();
   const issueColumnChooser = useColumnChooser('vms_issue_columns_s2', issueColumnDefs, ['id', 'plate', 'reported_by', 'note', 'ticket']);
@@ -2584,14 +2557,14 @@ function Workspace() {
   const scheduleColumnDefs = (() => scheduleColumns((row) => navigate(`${roleRoutes[user.role]}/schedules/${row.schedule_id}/edit`), deleteRecord, user, (row) => navigate(`${roleRoutes[user.role]}/maintenance/${row.resulting_maintenance_id}`), restoreRecord, setReassignScheduleTarget, openTicketProfile, approveSchedule, setDeclineScheduleTarget, recordScheduleWork, (row) => navigate(`${roleRoutes[user.role]}/schedules/${row.schedule_id}`)))();
   const scheduleColumnChooser = useColumnChooser('vms_schedule_columns_s3', scheduleColumnDefs, ['id', 'plate', 'time', 'repeat', 'location']);
 
-  const historyColumnsWithNote = [
-    ...withNoteColumn(historyColumns, (r) => r.description, { label: 'Description', width: '24%' }),
-    { key: 'action', label: 'Action', locked: true, className: 'cell-center', render: (row) => <button className="btn-view-action icon-btn" onClick={(e) => { e.stopPropagation(); openVehicleProfile({ vehicle_id: row.vehicle_id ?? row.vehicle?.vehicle_id }); }} type="button" title="View vehicle" aria-label="View vehicle"><Icon name="eye" size={14} /></button> },
-  ];
+  const historyColumnsWithNote = withNoteColumn(historyColumns, (r) => r.description, { label: 'Description', width: '24%' });
   const vehicleHistoryColumnChooser = useColumnChooser('vms_vehicle_history_columns_s2', historyColumnsWithNote, ['id', 'plate', 'related', 'related_record', 'time']);
 
   const logColumnDefs = (() => logColumns(lookups.vehicles, openVehicleProfile, openTicketProfile))();
   const logColumnChooser = useColumnChooser('vms_activity_log_columns', logColumnDefs);
+
+  const isServiceJobPage = Boolean(logRepairsTicketId) && flattenSubIssueRows(records.ticketWorkOrders ?? records.tickets, null, true)
+    .some((row) => String(row.ticket_id) === String(logRepairsTicketId) && String(row.sub_issue_id) === String(logRepairsSubIssueId) && row.title === 'Scheduled Maintenance' && !['external', 'cannibalized'].includes(row.repair_type));
 
   const archiveColumnDefs = [
     ...ticketArchiveColumns,
@@ -2919,7 +2892,7 @@ function Workspace() {
                     isn't a literal sidebar item any more so moduleLabel
                     couldn't resolve it; breadcrumbModule already maps those
                     to the merged entry's own key/label for exactly this. */}
-                <h2>{subPageTitle ?? (breadcrumbModule === 'vehicles' && vehicleView !== 'all' ? (vehicleView === 'ready' ? 'Ready to Respond Vehicles' : vehicleView === 'readiness' ? 'Readiness Check' : 'Not Ready to Respond Vehicles') : moduleLabel(modules, navModule))}</h2>
+                <h2>{isServiceJobPage ? 'Finish Service' : subPageTitle ?? (breadcrumbModule === 'vehicles' && vehicleView !== 'all' ? (vehicleView === 'ready' ? 'Ready to Respond Vehicles' : vehicleView === 'readiness' ? 'Readiness Check' : 'Not Ready to Respond Vehicles') : moduleLabel(modules, navModule))}</h2>
               </div>
             </div>
           )}
@@ -3130,7 +3103,7 @@ function Workspace() {
               onBack={() => returnToModule('categories')}
               initialValues={editCategoryId ? (records.categories ?? []).find((c) => String(c.category_id) === String(editCategoryId)) : EMPTY_OBJ}
               onSubmit={(payload) => submitFormPage('categories', editCategoryId ? { category_id: editCategoryId } : null, payload)}
-              submitLabel={editCategoryId ? 'Update Vehicle Type' : 'Add Vehicle Type'}
+              submitLabel={editCategoryId ? 'Update Category' : 'Add Category'}
               categoryVehicleCount={editCategoryId ? (records.categories ?? []).find((c) => String(c.category_id) === String(editCategoryId))?.vehicles_count : null}
               categories={records.categories ?? []}
               onDirty={() => setHasUnsavedChanges(true)}
@@ -3246,7 +3219,7 @@ function Workspace() {
               onDonorChanged={() => loadModule('ticketWorkOrders')}
               notify={setNotice}
               onBack={() => returnToModule('ticketWorkOrders')}
-              onSubmit={(subIssueRow, payload) => ticketAction(`/tickets/${subIssueRow.ticket_id}/sub-issues/${subIssueRow.sub_issue_id}/log-repairs`, payload, 'Repair logged. Once every repair on this ticket is logged, it goes to the Custodian for verification automatically.').then((ok) => { if (ok) returnToModule('ticketWorkOrders'); })}
+              onSubmit={(subIssueRow, payload) => ticketAction(`/tickets/${subIssueRow.ticket_id}/sub-issues/${subIssueRow.sub_issue_id}/log-repairs`, payload, 'Repair logged. Once every repair on this ticket is logged, it goes to the Custodian for verification automatically.').then((ok) => { if (ok) { setHasUnsavedChanges(false); setKeepNotice(true); navigate(`${roleRoutes[user.role]}/tickets/${subIssueRow.ticket_id}`); } })}
               onExternalSend={(row, payload) => ticketAction(`/tickets/${row.ticket_id}/sub-issues/${row.sub_issue_id}/external-sent`, payload, 'Marked as sent to the shop.')}
               onExternalReturn={(row, payload) => ticketAction(`/tickets/${row.ticket_id}/sub-issues/${row.sub_issue_id}/external-returned`, payload, 'Marked as returned from the shop.')}
               onReturnToAdmin={(row, payload) => ticketAction(`/tickets/${row.ticket_id}/sub-issues/${row.sub_issue_id}/return-to-admin`, payload, 'Returned to the Admin. The Custodian has been told.').then((ok) => { if (ok) returnToModule('ticketWorkOrders'); return ok; })}
@@ -3446,7 +3419,6 @@ function Workspace() {
               onFilterChange={setFilterStatus}
             />
           ) : undefined}
-          chart={vehicleView !== 'all' ? <PageChart spec={pageCharts[vehicleView]} /> : undefined}
           filterBar={vehicleView !== 'all' ? undefined :
             <FilterBar
               categories={lookups.categories}
@@ -3467,8 +3439,10 @@ function Workspace() {
           <div className="panel-header-bar">
             <h3>{vehicleView === 'ready' ? 'Ready to Respond' : vehicleView === 'notready' ? 'Not Ready to Respond' : vehicleView === 'readiness' ? 'Readiness Check' : 'All Vehicles'} <span className="count-badge">{visibleRows.length}</span></h3>
             {vehicleView !== 'all' && <div className="inline-table-filters">
-              <MultiSelectDropdown placeholder="All Categories" options={categoryFilterOptions(lookups.categories, lookups.vehicles)} selected={filterCategory} onChange={setFilterCategory} />
-              <MultiSelectDropdown placeholder="All Locations" options={[...new Set((lookups.vehicles ?? []).map((v) => v.current_location?.trim()).filter(Boolean))].sort()} selected={filterLocation} onChange={setFilterLocation} />
+              <DeferredFilters fields={{ category: [filterCategory, setFilterCategory], location: [filterLocation, setFilterLocation] }}>{(draft, change) => (<>
+              <MultiSelectDropdown placeholder="All Categories" options={categoryFilterOptions(lookups.categories, lookups.vehicles)} selected={draft.category} onChange={(value) => change({ category: value })} />
+              <MultiSelectDropdown placeholder="All Locations" options={[...new Set((lookups.vehicles ?? []).map((v) => v.current_location?.trim()).filter(Boolean))].sort()} selected={draft.location} onChange={(value) => change({ location: value })} />
+              </>)}</DeferredFilters>
             </div>}
             <LocalSearchInput
               value={searchQuery}
@@ -3486,12 +3460,14 @@ function Workspace() {
             return (
               <div className="readiness-bulkbar">
                 <label><input type="checkbox" checked={allPicked} disabled={!selectableIds.length} onChange={() => setSelectedReadiness(allPicked ? [] : selectableIds)} /> Select all ({selectableIds.length})</label>
-                <label><input type="checkbox" checked={showAllReadiness} onChange={(e) => { setShowAllReadiness(e.target.checked); setSelectedReadiness([]); }} /> Show all vehicles</label>
+                <DeferredFilters fields={{ all: [showAllReadiness, (value) => { setShowAllReadiness(value); setSelectedReadiness([]); }] }}>{(draft, change) => (
+                  <label><input type="checkbox" checked={draft.all} onChange={(e) => change({ all: e.target.checked })} /> Show all vehicles</label>
+                )}</DeferredFilters>
                 <button className="success-button" type="button" disabled={!picked.length} onClick={() => confirmBulkReadiness(picked)}>Confirm ready ({picked.length})</button>
               </div>
             );
           })()}
-          <PaginatedTable columns={vehicleColumnChooser.visibleColumns} rows={visibleRows} onRowClick={openVehicleProfile} onReorderColumn={vehicleColumnChooser.reorderColumn} emptyMessage={vehicleView === 'readiness' ? 'Nothing needs a readiness check right now. Tick "Show all vehicles" to see every vehicle.' : 'No vehicles here yet — click the + button to register one.'} />
+          <PaginatedTable columns={vehicleColumnChooser.visibleColumns} rows={visibleRows} onRowClick={openVehicleProfile} onReorderColumn={vehicleColumnChooser.reorderColumn} emptyMessage={vehicleView === 'readiness' ? 'Nothing needs a readiness check right now. Tick "Show all vehicles" and press Filter to see every vehicle.' : 'No vehicles here yet — click the + button to register one.'} />
           <FormModal
             open={!!readinessPromptTarget}
             title={`Readiness Check — ${readinessPromptTarget?.vehicle_name ?? ''}`}
@@ -3505,6 +3481,50 @@ function Workspace() {
               />
             )}
           </FormModal>
+          <FormModal
+            open={!!readinessNoteTarget}
+            title={`Notes — ${readinessNoteTarget?.vehicle_name ?? ''}`}
+            onClose={() => { setReadinessNoteTarget(null); setNoteMissing(false); }}
+          >
+            {readinessNoteTarget && (() => {
+              // Read from the list, so the pop-up shows a note as soon as it is saved.
+              const vehicle = (records.vehicles ?? []).find((row) => row.vehicle_id === readinessNoteTarget.vehicle_id) ?? readinessNoteTarget;
+              const notes = vehicle.readiness_notes ?? [];
+              return (
+                <div className="rn-panel">
+                  <div className="rn-reason-box">
+                    <small>Reason not ready</small>
+                    <p>{vehicle.not_ready_reason ?? '-'}</p>
+                  </div>
+                  <form noValidate onSubmit={(event) => { event.preventDefault(); const form = event.currentTarget; const note = String(new FormData(form).get('note') ?? '').trim(); setNoteMissing(!note); if (note) changeReadinessNotes(() => api.post(`/vehicles/${vehicle.vehicle_id}/readiness-notes`, { note }), () => form.reset()); }}>
+                    <textarea name="note" aria-label="New note" placeholder="Write a note..." rows={3} maxLength={500} autoFocus aria-invalid={noteMissing} onChange={() => setNoteMissing(false)} />
+                    {noteMissing && <p className="rn-error" role="alert">Write a note first.</p>}
+                    <button type="submit" className="primary-button">Add note</button>
+                  </form>
+                  {notes.length ? (
+                    <ul className="rn-list">
+                      {notes.map((entry) => (
+                        <li key={entry.id}>
+                          <div>
+                            <p>{entry.note}</p>
+                            <small>{entry.author?.name ?? 'Unknown'} · {formatDate(entry.created_at)}</small>
+                          </div>
+                          {(entry.user_id === user.id || user.role === 'Admin') && (
+                            <button type="button" className="rn-remove" title="Remove note" aria-label="Remove note" onClick={() => setNoteToRemove(entry)}><Icon name="trash" size={14} /></button>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : <p className="muted rn-empty">No notes yet.</p>}
+                </div>
+              );
+            })()}
+          </FormModal>
+          <ConfirmDialog
+            dialog={noteToRemove && { title: 'Delete note', message: `Delete this note: "${noteToRemove.note}"? This cannot be undone.`, confirmLabel: 'Delete' }}
+            onCancel={() => setNoteToRemove(null)}
+            onConfirm={() => { const entry = noteToRemove; setNoteToRemove(null); changeReadinessNotes(() => api.delete(`/vehicles/${entry.vehicle_id}/readiness-notes/${entry.id}`)); }}
+          />
           <FormModal
             open={!!decommissionTarget}
             title={`Decommission ${decommissionTarget?.vehicle_name ?? ''}`}
@@ -3537,21 +3557,23 @@ function Workspace() {
           chart={<PageChart spec={pageCharts.categories} />}
           filterBar={
             <div className="filter-bar-container">
+              <DeferredFilters fields={{ domain: [filterDomain, setFilterDomain] }}>{(draft, change) => (<>
               <div className="filter-label"><span>Filters:</span></div>
               <div className="filter-date-group">
                 <span>Domain</span>
                 <MultiSelectDropdown
                   placeholder="All Domains (Land/Water)"
                   options={['Land', 'Water']}
-                  selected={filterDomain}
-                  onChange={setFilterDomain}
+                  selected={draft.domain}
+                  onChange={(value) => change({ domain: value })}
                 />
               </div>
+              </>)}</DeferredFilters>
             </div>
           }
         >
           <div className="panel-header-bar">
-            <h3>Vehicle Types <span className="count-badge">{visibleRows.length}</span></h3>
+            <h3>Vehicle Categories <span className="count-badge">{visibleRows.length}</span></h3>
             <LocalSearchInput
               value={searchQuery}
               onChange={setSearchQuery}
@@ -3573,25 +3595,27 @@ function Workspace() {
           chart={<PageChart spec={pageCharts.users} />}
           filterBar={
             <div className="filter-bar-container">
+              <DeferredFilters fields={{ role: [filterStatus, setFilterStatus], active: [filterActive, setFilterActive] }}>{(draft, change) => (<>
               <div className="filter-label"><span>Filters:</span></div>
               <div className="filter-date-group">
                 <span>Role</span>
                 <MultiSelectDropdown
                   placeholder="All Roles"
                   options={['Admin', 'Custodian', 'Maintenance Personnel']}
-                  selected={filterStatus}
-                  onChange={setFilterStatus}
+                  selected={draft.role}
+                  onChange={(value) => change({ role: value })}
                 />
               </div>
               <div className="filter-date-group">
                 <span>Status</span>
                 <MultiSelectDropdown
                   placeholder="All Statuses"
-                  options={['Active', 'Inactive']}
-                  selected={filterActive}
-                  onChange={setFilterActive}
+                  options={['Active', 'Invited', 'Invitation expired', 'Inactive']}
+                  selected={draft.active}
+                  onChange={(value) => change({ active: value })}
                 />
               </div>
+              </>)}</DeferredFilters>
             </div>
           }
         >
@@ -3677,14 +3701,15 @@ function Workspace() {
             {locationsTab === 'records' && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
                 <div className="filter-bar-container">
+                  <DeferredFilters fields={{ status: [filterStatus, setFilterStatus], location: [filterLocation, setFilterLocation] }}>{(draft, change) => (<>
                   <div className="filter-label"><span>Filters:</span></div>
                   <div className="filter-date-group">
                     <span>Status</span>
                     <MultiSelectDropdown
                       placeholder="All Statuses"
                       options={lookups.vehicle_statuses ?? []}
-                      selected={filterStatus}
-                      onChange={setFilterStatus}
+                      selected={draft.status}
+                      onChange={(value) => change({ status: value })}
                     />
                   </div>
                   <div className="filter-date-group">
@@ -3692,10 +3717,11 @@ function Workspace() {
                     <MultiSelectDropdown
                       placeholder="All Locations"
                       options={[...new Set((lookups.vehicles ?? []).map((v) => v.current_location).filter(Boolean))]}
-                      selected={filterLocation}
-                      onChange={setFilterLocation}
+                      selected={draft.location}
+                      onChange={(value) => change({ location: value })}
                     />
                   </div>
+                  </>)}</DeferredFilters>
                 </div>
                 <div className="panel-header-bar">
                   <h3>Location Records <span className="count-badge">{locationRows.length}</span></h3>
@@ -3737,6 +3763,7 @@ function Workspace() {
           chart={<PageChart spec={pageCharts.conditions} />}
           filterBar={
             <div className="filter-bar-container">
+              <DeferredFilters fields={{ status: [filterStatus, setFilterStatus], start: [condFilterStartDate, setCondFilterStartDate], end: [condFilterEndDate, setCondFilterEndDate] }}>{(draft, change) => (<>
               <div className="filter-label">
                 <span>FILTERS:</span>
               </div>
@@ -3747,8 +3774,8 @@ function Workspace() {
                 <MultiSelectDropdown
                   placeholder="All Conditions"
                   options={['Good', 'Needs Repair', 'Not Checked']}
-                  selected={filterStatus}
-                  onChange={setFilterStatus}
+                  selected={draft.status}
+                  onChange={(value) => change({ status: value })}
                 />
               </div>
 
@@ -3756,8 +3783,8 @@ function Workspace() {
               <div className="filter-date-group">
                 <span>From Date</span>
                 <DateFilterInput
-                  value={condFilterStartDate || '2026-01-01'}
-                  onChange={setCondFilterStartDate}
+                  value={draft.start || '2026-01-01'}
+                  onChange={(value) => change({ start: value })}
                 />
               </div>
 
@@ -3765,11 +3792,12 @@ function Workspace() {
               <div className="filter-date-group">
                 <span>To Date</span>
                 <DateFilterInput
-                  value={condFilterEndDate || '2026-12-31'}
-                  onChange={setCondFilterEndDate}
+                  value={draft.end || '2026-12-31'}
+                  onChange={(value) => change({ end: value })}
                 />
               </div>
 
+              </>)}</DeferredFilters>
             </div>
           }
         >
@@ -3788,6 +3816,7 @@ function Workspace() {
 
             <PaginatedTable
               columns={conditionColumnChooser.visibleColumns}
+              onRowClick={(row) => openVehicleProfile({ vehicle_id: row.vehicle_id ?? row.vehicle?.vehicle_id })}
               onReorderColumn={conditionColumnChooser.reorderColumn}
               emptyMessage="No condition checks logged yet — click the + button to record one."
               rows={conditionRows}
@@ -4067,20 +4096,20 @@ function Workspace() {
           }
           filterBar={
             <FilterBar hideCategory
-          statusControls={<>
-            <WorkflowStatusControls options={['Pending Approval','Scheduled','Declined','AwaitingVerification','Completed','Cancelled']} selected={filterStatus} onChange={setFilterStatus} />
+          statusControls={{ value: filterStatus, apply: setFilterStatus, render: (statuses, setStatuses) => (<>
+            <WorkflowStatusControls options={['Pending Approval','Scheduled','Declined','AwaitingVerification','Completed','Cancelled']} selected={statuses} onChange={setStatuses} />
             {/* Cancelled schedules stay out of the list until asked for; each one then offers Restore. */}
             {canDo(user, 'schedule.restore') && <label className="archive-deleted-toggle schedule-cancelled-toggle">
               <input
                 type="checkbox"
-                checked={filterStatus.length === 0 || filterStatus.includes('Cancelled')}
-                onChange={(event) => setFilterStatus(event.target.checked
-                  ? (filterStatus.length ? [...filterStatus, 'Cancelled'] : [])
-                  : (filterStatus.length ? filterStatus.filter((key) => key !== 'Cancelled') : ['Pending Approval', 'Scheduled', 'Declined', 'AwaitingVerification', 'Completed']))}
+                checked={statuses.length === 0 || statuses.includes('Cancelled')}
+                onChange={(event) => setStatuses(event.target.checked
+                  ? (statuses.length ? [...statuses, 'Cancelled'] : [])
+                  : (statuses.length ? statuses.filter((key) => key !== 'Cancelled') : ['Pending Approval', 'Scheduled', 'Declined', 'AwaitingVerification', 'Completed']))}
               />
               Show cancelled schedules
             </label>}
-          </>}
+          </>) }}
               categories={lookups.categories}
               vehicles={lookups.vehicles}
               filterCategory={filterCategory}
@@ -4150,30 +4179,32 @@ function Workspace() {
           description="Everything that happened to each vehicle, in order. Read only."
           filterBar={
             <div className="filter-bar-container">
+              <DeferredFilters fields={{ activity: [filterActivityType, setFilterActivityType], start: [filterDateStart, setFilterDateStart], end: [filterDateEnd, setFilterDateEnd] }}>{(draft, change) => (<>
               <div className="filter-label"><span>Filters:</span></div>
               <div className="filter-date-group">
                 <span>Activity Type</span>
                 <MultiSelectDropdown
                   placeholder="All Activity Types"
                   options={historyActivityTypeOptions}
-                  selected={filterActivityType}
-                  onChange={setFilterActivityType}
+                  selected={draft.activity}
+                  onChange={(value) => change({ activity: value })}
                 />
               </div>
               <div className="filter-date-group">
                 <span>From Date</span>
                 <DateFilterInput
-                  value={filterDateStart || '2026-01-01'}
-                  onChange={setFilterDateStart}
+                  value={draft.start || '2026-01-01'}
+                  onChange={(value) => change({ start: value })}
                 />
               </div>
               <div className="filter-date-group">
                 <span>To Date</span>
                 <DateFilterInput
-                  value={filterDateEnd || '2026-12-31'}
-                  onChange={setFilterDateEnd}
+                  value={draft.end || '2026-12-31'}
+                  onChange={(value) => change({ end: value })}
                 />
               </div>
+              </>)}</DeferredFilters>
             </div>
           }
         >
@@ -4190,6 +4221,7 @@ function Workspace() {
           </div>
           <PaginatedTable
             columns={vehicleHistoryColumnChooser.visibleColumns}
+            onRowClick={(row) => openVehicleProfile({ vehicle_id: row.vehicle_id ?? row.vehicle?.vehicle_id })}
             onReorderColumn={vehicleHistoryColumnChooser.reorderColumn}
             emptyMessage="No vehicle activity recorded yet."
             rows={visibleRows}
@@ -4325,10 +4357,8 @@ function Workspace() {
       // Final status values present in the data
       const archiveFinalStatuses = [...new Set(allArchiveRows.map((r) => r.final_status).filter(Boolean))];
 
-      // Which year is the current draft's From date pointing at (for year selector sync)
-      const selectedYear = archiveDraft.start ? archiveDraft.start.substring(0, 4) : '';
-
-      const applyQuickFilter = (key) => {
+      // The dates a quick filter stands for.
+      const quickRange = (key) => {
         const today = new Date();
         const pad = (n) => String(n).padStart(2, '0');
         const fmt = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -4348,25 +4378,8 @@ function Workspace() {
           const d = new Date(today); d.setFullYear(d.getFullYear() - 3);
           end = fmt(d);
         }
-        const next = { start, end, status: archiveDraft.status, quick: key || '' };
-        setArchiveDraft(next);
-        setArchiveStart(next.start);
-        setArchiveEnd(next.end);
+        return { start, end, quick: key || '' };
       };
-
-      const applyYearFilter = (yr) => {
-        if (!yr) {
-          setArchiveDraft({ start: '', end: '', status: archiveDraft.status, quick: '' });
-          setArchiveStart('');
-          setArchiveEnd('');
-        } else {
-          const next = { start: `${yr}-01-01`, end: `${yr}-12-31`, status: archiveDraft.status, quick: '' };
-          setArchiveDraft(next);
-          setArchiveStart(next.start);
-          setArchiveEnd(next.end);
-        }
-      };
-
 
       return (
         <ModulePanel
@@ -4374,14 +4387,15 @@ function Workspace() {
           chart={<PageChart spec={pageCharts.archives} />}
           filterBar={
             <div className="filter-bar-container" style={{ flexWrap: 'wrap', gap: '8px 12px', alignItems: 'center' }}>
+              <DeferredFilters fields={{ category: [filterCategory, setFilterCategory], capacity: [filterCapacity, setFilterCapacity], quick: [archiveQuick, setArchiveQuick], start: [archiveStart, setArchiveStart], end: [archiveEnd, setArchiveEnd], status: [archiveStatusFilter, setArchiveStatusFilter] }}>{(draft, change) => (<>
               <div className="filter-label"><span>Vehicle:</span></div>
               <div className="filter-date-group">
                 <span>Category</span>
                 <MultiSelectDropdown
                   placeholder="All Categories"
                   options={categoryFilterOptions(lookups.categories, lookups.vehicles)}
-                  selected={filterCategory}
-                  onChange={setFilterCategory}
+                  selected={draft.category}
+                  onChange={(value) => change({ category: value })}
                 />
               </div>
               <div className="filter-date-group">
@@ -4389,8 +4403,8 @@ function Workspace() {
                 <MultiSelectDropdown
                   placeholder="All Capacities"
                   options={[...new Set((lookups.vehicles ?? []).map((v) => v.capacity).filter(Boolean))]}
-                  selected={filterCapacity}
-                  onChange={setFilterCapacity}
+                  selected={draft.capacity}
+                  onChange={(value) => change({ capacity: value })}
                 />
               </div>
 
@@ -4403,8 +4417,8 @@ function Workspace() {
                 <span>Quick Filter</span>
                 <SearchableSelect
                   className="filter-select"
-                  value={archiveDraft.quick}
-                  onChange={(e) => applyQuickFilter(e.target.value)}
+                  value={draft.quick}
+                  onChange={(e) => change(quickRange(e.target.value))}
                 >
                   <option value="">Quick Filter</option>
                   <option value="this_year">This Year</option>
@@ -4421,8 +4435,8 @@ function Workspace() {
                 <span>Year</span>
                 <SearchableSelect
                   className="filter-select"
-                  value={selectedYear}
-                  onChange={(e) => applyYearFilter(e.target.value)}
+                  value={draft.start ? draft.start.substring(0, 4) : ''}
+                  onChange={(e) => { const yr = e.target.value; change({ start: yr ? `${yr}-01-01` : '', end: yr ? `${yr}-12-31` : '', quick: '' }); }}
                 >
                   <option value="">All Years</option>
                   {archiveYears.map((yr) => (
@@ -4437,15 +4451,15 @@ function Workspace() {
               <div className="filter-date-group">
                 <span>From Date</span>
                 <DateFilterInput
-                  value={archiveDraft.start || '2026-01-01'}
-                  onChange={(val) => { setArchiveDraft((d) => ({ ...d, start: val, quick: '' })); setArchiveStart(val); }}
+                  value={draft.start || '2026-01-01'}
+                  onChange={(val) => change({ start: val, quick: '' })}
                 />
               </div>
               <div className="filter-date-group">
                 <span>To Date</span>
                 <DateFilterInput
-                  value={archiveDraft.end || '2026-12-31'}
-                  onChange={(val) => { setArchiveDraft((d) => ({ ...d, end: val, quick: '' })); setArchiveEnd(val); }}
+                  value={draft.end || '2026-12-31'}
+                  onChange={(val) => change({ end: val, quick: '' })}
                 />
               </div>
 
@@ -4455,8 +4469,8 @@ function Workspace() {
                   <span>Status</span>
                   <SearchableSelect
                     className="filter-select"
-                    value={archiveDraft.status}
-                    onChange={(e) => { setArchiveDraft((d) => ({ ...d, status: e.target.value })); setArchiveStatusFilter(e.target.value); }}
+                    value={draft.status}
+                    onChange={(e) => change({ status: e.target.value })}
                   >
                     <option value="">All Statuses</option>
                     {archiveFinalStatuses.map((s) => (
@@ -4477,6 +4491,7 @@ function Workspace() {
                     : `Up to ${archiveEnd}`}
                 </span>
               )}
+              </>)}</DeferredFilters>
             </div>
           }
         >
@@ -4487,8 +4502,10 @@ function Workspace() {
                 <span style={{ fontWeight: 400, fontSize: '0.8rem', marginLeft: 6 }}>of {allArchiveRows.length} total</span>
               )}
             </h3>
-            <label className="archive-deleted-toggle"><input type="checkbox" checked={showDeletedArchives} disabled={showHiddenTickets} onChange={(e) => setShowDeletedArchives(e.target.checked)} />Deleted Tickets</label>
-            <label className="archive-deleted-toggle"><input type="checkbox" checked={showHiddenTickets} onChange={(e) => setShowHiddenTickets(e.target.checked)} />Hidden from my list</label>
+            <DeferredFilters fields={{ deleted: [showDeletedArchives, setShowDeletedArchives], hidden: [showHiddenTickets, setShowHiddenTickets] }}>{(draft, change) => (<>
+              <label className="archive-deleted-toggle"><input type="checkbox" checked={draft.deleted} disabled={draft.hidden} onChange={(e) => change({ deleted: e.target.checked })} />Deleted Tickets</label>
+              <label className="archive-deleted-toggle"><input type="checkbox" checked={draft.hidden} onChange={(e) => change({ hidden: e.target.checked })} />Hidden from my list</label>
+            </>)}</DeferredFilters>
             <LocalSearchInput value={searchQuery} onChange={setSearchQuery} placeholder="Search archives..." columnChooser={archiveColumnChooser} />
           </div>
 
@@ -4712,10 +4729,13 @@ function SalvageInventoryPage({ user, notify }) {
       </div>
       {rows === null && !error ? <p className="muted" role="status">Loading…</p> : <PaginatedTable columns={columns} rows={shown} onRowClick={open} emptyMessage={list.length ? 'No vehicle matches the current filter. Tick more statuses and press Filter.' : 'No vehicle has been proposed or decommissioned yet.'} />}
 
-      <FormModal open={proposing} title="Request decommissioning" onClose={() => setProposing(false)}>
-        {proposing && <DecommissionProposeForm busy={busy} onCancel={() => setProposing(false)} onSubmit={async (vehicleId, reason) => {
+      <FormModal open={proposing} title="Request decommissioning" className="decom-request-modal" onClose={() => setProposing(false)}>
+        {proposing && <DecommissionProposeForm busy={busy} onCancel={() => setProposing(false)} onSubmit={async (vehicleId, reason, photos) => {
           setBusy(true);
-          try { await api.post(`/vehicles/${vehicleId}/decommission-proposal`, { reason }); notify?.({ type: 'success', text: 'Request sent to the Admin.' }); setProposing(false); setVersion((n) => n + 1); } catch (err) { notify?.({ type: 'error', text: describeError(err, 'Could not send the request.') }); } finally { setBusy(false); }
+          const body = new FormData();
+          body.append('reason', reason);
+          photos.forEach((photo) => body.append('photos[]', photo));
+          try { await api.post(`/vehicles/${vehicleId}/decommission-proposal`, body); notify?.({ type: 'success', text: 'Request sent to the Admin.' }); setProposing(false); setVersion((n) => n + 1); } catch (err) { notify?.({ type: 'error', text: describeError(err, 'Could not send the request.') }); } finally { setBusy(false); }
         }} />}
       </FormModal>
     </ModulePanel>
@@ -4924,6 +4944,13 @@ function DecommissionDetailPage({ user, notify, search }) {
           <section className="dcx-card">
             <h3>Reason</h3>
             <p>{row.reason}</p>
+            {row.photos?.length > 0 && (
+              <div className="dcm-photos">
+                {row.photos.map((url, index) => (
+                  <a key={url} href={resolvePhotoUrl(url)} target="_blank" rel="noreferrer" title="Open full size"><img src={resolvePhotoUrl(url)} alt={`Photo ${index + 1} of ${row.vehicle_name}`} /></a>
+                ))}
+              </div>
+            )}
             {row.state === 'Declined' && row.decline_reason && <div className="dcx-declined"><strong>Declined:</strong> {row.decline_reason}</div>}
           </section>
           <section className="dcx-card">
@@ -4946,12 +4973,43 @@ function DecommissionDetailPage({ user, notify, search }) {
   );
 }
 
+// Phone photos are several MB; a smaller copy is plenty to judge a vehicle by and uploads reliably.
+async function shrinkPhoto(file) {
+  const image = await createImageBitmap(file);
+  const scale = Math.min(1, 1600 / Math.max(image.width, image.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(image.width * scale);
+  canvas.height = Math.round(image.height * scale);
+  const context = canvas.getContext('2d');
+  context.fillStyle = '#fff';
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.drawImage(image, 0, 0, canvas.width, canvas.height);
+  image.close();
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.82));
+  return new File([blob], `${file.name.replace(/\.[^.]+$/, '')}.jpg`, { type: 'image/jpeg' });
+}
+
 function DecommissionProposeForm({ busy, onCancel, onSubmit }) {
   const [vehicles, setVehicles] = useState(null);
   const [vehicleId, setVehicleId] = useState('');
   const [reason, setReason] = useState('');
   const [sure, setSure] = useState(false);
   const [error, setError] = useState('');
+  const [photos, setPhotos] = useState([]);
+  const previews = useMemo(() => photos.map((file) => URL.createObjectURL(file)), [photos]);
+  useEffect(() => () => previews.forEach((url) => URL.revokeObjectURL(url)), [previews]);
+  const addPhotos = async (event) => {
+    const picked = [...event.target.files];
+    event.target.value = '';
+    if (photos.length + picked.length > 5) return setError('You can attach up to 5 photos.');
+    try {
+      const small = await Promise.all(picked.map(shrinkPhoto));
+      setError('');
+      setPhotos((current) => [...current, ...small]);
+    } catch {
+      setError('That file could not be read as a photo.');
+    }
+  };
   useEffect(() => {
     let live = true;
     api.get('/vehicles').then((res) => {
@@ -4968,7 +5026,7 @@ function DecommissionProposeForm({ busy, onCancel, onSubmit }) {
     if (reason.trim().length < 5) return setError('Write the reason (at least 5 characters).');
     if (goodCondition && !sure) return setError('Tick the box to confirm you want to retire a vehicle in good condition.');
     setError('');
-    onSubmit(vehicleId, reason.trim());
+    onSubmit(vehicleId, reason.trim(), photos);
   };
   return (
     <form className="dp-form" onSubmit={submit} noValidate>
@@ -4983,6 +5041,23 @@ function DecommissionProposeForm({ busy, onCancel, onSubmit }) {
         </div>
       )}
       <label className="dp-field"><span>Reason<b className="req"> *</b></span><textarea rows={3} value={reason} onChange={(e) => setReason(e.target.value)} /></label>
+      <div className="dp-field">
+        <span>Photos <small className="muted">(optional, up to 5)</small></span>
+        <div className="dcm-photos">
+          {photos.map((file, index) => (
+            <figure key={previews[index]}>
+              <img src={previews[index]} alt={file.name} />
+              <button type="button" title="Remove photo" aria-label={`Remove ${file.name}`} onClick={() => setPhotos(photos.filter((_, i) => i !== index))}>×</button>
+            </figure>
+          ))}
+          {photos.length < 5 && (
+            <label className="dcm-add">
+              <Icon name="plus" size={18} /> Add photo
+              <input type="file" accept="image/jpeg,image/png,image/webp" multiple hidden onChange={addPhotos} />
+            </label>
+          )}
+        </div>
+      </div>
       <div className="can-actions"><button type="button" className="ghost-button cancel-btn" onClick={onCancel} disabled={busy}>Cancel</button><button type="submit" className="primary-button" disabled={busy}>{busy ? 'Sending…' : 'Send to Admin'}</button></div>
     </form>
   );
@@ -5274,7 +5349,6 @@ function UserViewPage({ userId, users = [], currentUser, onEdit }) {
   }
 
   const initials = user.name ? user.name.split(' ').map((n) => n[0]).join('').slice(0, 2).toUpperCase() : 'U';
-  const isActive = user.is_active !== false;
 
   return (
     <ModulePanel description="User account profile and contact details.">
@@ -5298,7 +5372,7 @@ function UserViewPage({ userId, users = [], currentUser, onEdit }) {
             <dl className="veh-kv">
               <div><dt>Full Name</dt><dd>{user.name}</dd></div>
               <div><dt>Role</dt><dd>{user.role ?? '-'}</dd></div>
-              <div><dt>Account Status</dt><dd><StatusBadge value={isActive ? 'Active' : 'Inactive'} /></dd></div>
+              <div><dt>Account Status</dt><dd><StatusBadge value={accountStatus(user)} /></dd></div>
             </dl>
           </div>
         </section>
@@ -5661,7 +5735,7 @@ function ProfilePage({ user, onBack, setNotice, refreshUser, onDirty }) {
             <dl className="veh-kv">
               <div><dt>Full Name</dt><dd>{user.name}</dd></div>
               <div><dt>Role</dt><dd>{roles.join(', ')}</dd></div>
-              <div><dt>Account Status</dt><dd><StatusBadge value={user.is_active === false ? 'Inactive' : 'Active'} /></dd></div>
+              <div><dt>Account Status</dt><dd><StatusBadge value={accountStatus(user)} /></dd></div>
             </dl>
           </div>
         </section>
@@ -5734,8 +5808,10 @@ function clearDraftState(key) {
 }
 
 function splitQuantityValue(value, units) {
+  // Capacity starts in passengers; lists without "pax" start with their first unit.
+  const fallback = units.includes('pax') ? 'pax' : units[0];
   const str = String(value ?? '').trim();
-  if (!str) return { amount: '', unit: units[0] };
+  if (!str) return { amount: '', unit: fallback };
   const lastSpace = str.lastIndexOf(' ');
   if (lastSpace === -1) {
     // No "<amount> <unit>" shape found. If the whole string is actually
@@ -5744,11 +5820,11 @@ function splitQuantityValue(value, units) {
     // "no amount yet" with that unit preserved — don't misread the unit
     // name itself as the amount and silently reset the dropdown.
     if (units.includes(str)) return { amount: '', unit: str };
-    return { amount: str, unit: units[0] };
+    return { amount: str, unit: fallback };
   }
   const amount = str.slice(0, lastSpace).trim();
   const unitCandidate = str.slice(lastSpace + 1).trim();
-  return units.includes(unitCandidate) ? { amount, unit: unitCandidate } : { amount: str, unit: units[0] };
+  return units.includes(unitCandidate) ? { amount, unit: unitCandidate } : { amount: str, unit: fallback };
 }
 
 // A quantity field's amount only counts as filled in when it's a genuine
@@ -6173,6 +6249,7 @@ function SmartFormFields({ fields, initialValues, onCancel, cancelLabel = 'Cance
               min={field.min}
               max={field.max}
               onAddNewPage={field.onAddNewPage}
+              excludeName={field.excludeName}
             />
           ) : null}
           {field.type === 'catalog-or-other' ? (
@@ -6551,7 +6628,7 @@ function LocationAddressMapForm({
             <input
               type="text"
               required
-              placeholder="e.g. Paknaan Health Center"
+              placeholder="e.g. Lahug Health Center"
               value={name}
               onChange={(e) => setName(e.target.value)}
             />
@@ -6562,7 +6639,7 @@ function LocationAddressMapForm({
             <input
               type="text"
               required
-              placeholder="e.g. Purok 5, Paknaan, Mandaue City, Cebu"
+              placeholder="e.g. Purok 5, Lahug, Cebu City, Cebu"
               value={address}
               onChange={(e) => setAddress(e.target.value)}
             />
@@ -6778,7 +6855,7 @@ function ReportPreview({ report }) {
   }
 
   const rows = report.rows ?? [];
-  const columns = reportColumns(rows);
+  const columns = reportDisplayColumns(report.report_type, rows);
   const generatedAt = report.generated_at ? formatDate(report.generated_at) : '—';
   const reportPeriod = report.filters?.from || report.filters?.to
     ? `${report.filters.from ? formatDate(report.filters.from) : 'Start'} – ${report.filters.to ? formatDate(report.filters.to) : 'Present'}`
@@ -6911,7 +6988,7 @@ function defaultCriticalityFor(vehicle, lookups) {
 }
 
 function vehicleCriticality(vehicle, lookups) {
-  return vehicle.criticality ? `${vehicle.criticality} (set for this vehicle)` : `${defaultCriticalityFor(vehicle, lookups)} (from vehicle type)`;
+  return vehicle.criticality ? `${vehicle.criticality} (set for this vehicle)` : `${defaultCriticalityFor(vehicle, lookups)} (from category)`;
 }
 
 
@@ -7047,13 +7124,13 @@ function NewVehiclePage({ onBack, lookups, allHubs, onSubmit, onDirty, onAddLoca
             title: 'Use letters and digits with optional spaces or dashes, e.g. INEM-112, FDR-303 or AMB-1101', uppercase: true, maxLength: 10,
           },
       {
-        label: 'Vehicle Type',
+        label: 'Category',
         name: 'category_id',
         options: lookups.categories.filter((c) => c.domain === domainFilter),
         optionDomain: domainFilter,
         required: true,
         type: 'creatable-select',
-        newItemLabel: 'vehicle type',
+        newItemLabel: 'category',
         catalogEndpoint: '/categories',
         idField: 'category_id',
         nameField: 'category_name',
@@ -7346,7 +7423,7 @@ function VehicleTypeFormPage({ initialValues, isEditing, onBack, onSubmit, submi
     e.preventDefault();
     if (submitting) return;
     const next = {};
-    if (!values.category_name.trim()) next.category_name = 'Vehicle Type Name is required.';
+    if (!values.category_name.trim()) next.category_name = 'Category Name is required.';
     if (!values.domain) next.domain = 'Domain is required.';
     setErrors(next);
     if (Object.keys(next).length) return;
@@ -7361,18 +7438,18 @@ function VehicleTypeFormPage({ initialValues, isEditing, onBack, onSubmit, submi
   return (
     <FxPage
       icon="vehicle"
-      crumbs={['Vehicle Types', isEditing ? 'Edit Vehicle Type' : 'Add Vehicle Type']}
-      title={isEditing ? 'Edit Vehicle Type' : 'Add Vehicle Type'}
-      description={isEditing ? 'Update this vehicle type and the default information it uses.' : 'Create a new vehicle type and define the default information it will use.'}
+      crumbs={['Vehicle Categories', isEditing ? 'Edit Category' : 'Add Category']}
+      title={isEditing ? 'Edit Category' : 'Add Category'}
+      description={isEditing ? 'Update this category and the default information it uses.' : 'Create a new category and define the default information it will use.'}
     >
       <form className="fx-form fx-cols fx-cols--preview" onSubmit={handleSubmit} noValidate autoComplete="off">
-        <aside className="fx-aside" aria-label="Vehicle type preview">
-          <h3 className="fx-section-title">Vehicle Type Preview</h3>
+        <aside className="fx-aside" aria-label="Category preview">
+          <h3 className="fx-section-title">Category Preview</h3>
           <p className="fx-hint">How this type's domain-specific information will be presented when a vehicle is assigned to it.</p>
           <div className="fx-preview">
             <span className="fx-preview-icon"><Icon name={vehicleIconName(previewDomain)} size={40} /></span>
             <strong className={`fx-preview-name${values.category_name.trim() ? '' : ' is-placeholder'}`}>
-              {values.category_name.trim() || 'Vehicle type name'}
+              {values.category_name.trim() || 'Category name'}
             </strong>
             <div className="fx-chips">
               <span className="fx-chip">{values.domain || 'Domain not set'}</span>
@@ -7393,9 +7470,9 @@ function VehicleTypeFormPage({ initialValues, isEditing, onBack, onSubmit, submi
         </aside>
 
         <div className="fx-main">
-          <h3 className="fx-section-title">Vehicle Type Details</h3>
+          <h3 className="fx-section-title">Category Details</h3>
           <div className="fx-grid">
-            <FxField id="vt-name" label="Vehicle Type Name" required error={errors.category_name} className="fx-span-2">
+            <FxField id="vt-name" label="Category Name" required error={errors.category_name} className="fx-span-2">
               <input id="vt-name" type="text" maxLength={255} value={values.category_name} onChange={(e) => set('category_name', e.target.value)} placeholder="Ambulance, Fire Truck, Rescue Boat" />
             </FxField>
             <FxField id="vt-domain" label="Domain" required error={errors.domain} className="fx-span-2" hint="Land or Water — decides which vehicle-specific fields a vehicle of this type asks for.">
@@ -7814,11 +7891,11 @@ function vehicleFields(lookups, allHubs = [], domain = 'Land', existingPhotoUrl 
   const fields = [
     { label: 'Vehicle Name', name: 'vehicle_name', required: true, type: 'text', group: 'Vehicle identity' },
     { label: plateFieldLabel(domain), name: 'plate_number', required: true, type: 'text', maxLength: 10, group: 'Vehicle identity' },
-    { label: 'Vehicle Type', name: 'category_id', options: lookups.categories ?? [], required: true, type: 'creatable-select', group: 'Vehicle identity',
-      newItemLabel: 'vehicle type', catalogEndpoint: '/categories', idField: 'category_id', nameField: 'category_name', valueIsId: true,
+    { label: 'Category', name: 'category_id', options: lookups.categories ?? [], required: true, type: 'creatable-select', group: 'Vehicle identity',
+      newItemLabel: 'category', catalogEndpoint: '/categories', idField: 'category_id', nameField: 'category_name', valueIsId: true,
       extraFields: [{ name: 'domain', label: 'Domain', options: ['Land', 'Water'], required: true, default: domain }],
     },
-    { label: 'Operational Criticality (override)', name: 'criticality', options: [...CRITICALITY_LEVELS, 'Inherit'], type: 'select', group: 'Vehicle identity', hint: 'Choose Inherit to use the Vehicle Type default.' },
+    { label: 'Operational Criticality (override)', name: 'criticality', options: [...CRITICALITY_LEVELS, 'Inherit'], type: 'select', group: 'Vehicle identity', hint: 'Choose Inherit to use the category default.' },
     { label: 'Vehicle Photo', name: 'photo', accept: 'image/*', type: 'file', existingUrl: existingPhotoUrl, group: 'Vehicle photo' },
     { label: 'Brand', name: 'brand', required: true, type: 'text', group: 'Technical details' },
     { label: 'Model', name: 'model', required: true, type: 'text', group: 'Technical details' },
@@ -7872,7 +7949,7 @@ function conditionFields(lookups, editing = false, vals = EMPTY_OBJ) {
     { label: 'Condition Result', name: 'condition_result', options: results, required: true, type: 'select' },
   ];
   const result = vals?.condition_result;
-  if (editing || result !== 'Needs Repair') fields.push({ label: 'Details', name: 'observations', type: 'textarea' });
+  if (editing || result !== 'Needs Repair') fields.push({ label: 'Notes', name: 'observations', type: 'textarea' });
   return fields;
 }
 
@@ -7915,6 +7992,10 @@ function issueFields(lookups, editTarget, role, onAddVehicle) {
 
 const NEW_ISSUE_OPTION = { value: '__new_issue__', label: '+ Add New Issue…' };
 
+const isRepairType = (name) => /repair/i.test(name);
+// Planned upkeep: booked as a scheduled service, so the repair forms do not offer it.
+const isRoutineType = (name) => /preventive|oil change|general inspection|tire rotation/i.test(name);
+
 function scheduleFields(lookups, allHubs = [], isEdit = false, suggestOnly = false, status = null, lockVehicle = false) {
   const hubOptions = allHubs.map((hub) => ({ value: hub.name, label: hub.name }));
 
@@ -7927,7 +8008,9 @@ function scheduleFields(lookups, allHubs = [], isEdit = false, suggestOnly = fal
       const reason = isEdit || lockVehicle ? null : lookups.vehicles.find((vehicle) => vehicle.vehicle_id === option.value)?.schedule_block_reason;
       return reason ? { ...option, label: `${option.label} - ${reason}`, disabled: true } : option;
     }), required: true, type: 'select', locked: lockVehicle, group: '1. Vehicle & maintenance' },
-    { label: 'Maintenance Type', name: 'maintenance_type', options: lookups.maintenance_types, required: true, type: 'creatable-select', newItemLabel: 'maintenance type', catalogEndpoint: '/maintenance-types', group: '1. Vehicle & maintenance' },
+    { label: 'Maintenance Type', name: 'maintenance_type', options: lookups.maintenance_types, required: true, type: 'creatable-select', newItemLabel: 'maintenance type', catalogEndpoint: '/maintenance-types', group: '1. Vehicle & maintenance',
+      // Only routine services can be booked ahead. Something broken goes through a repair ticket.
+      excludeName: isRepairType },
     { label: 'Scheduled Date', name: 'scheduled_date', required: true, type: 'date', group: '2. Date & recurrence' },
     // Recurring PM: completing this schedule auto-creates the next at the chosen
     // interval. Left blank = one-time (the default "Select" option).
@@ -8006,7 +8089,7 @@ function reportFieldDefs(lookups, reportDef) {
     defs.push({ label: 'Date To', name: 'to', type: 'date' });
   }
   if (reportDef.fields.includes('category_id')) {
-    defs.push({ label: 'Vehicle Type', name: 'category_id', options: options(lookups.categories, 'category_id', 'category_name'), type: 'select' });
+    defs.push({ label: 'Category', name: 'category_id', options: options(lookups.categories, 'category_id', 'category_name'), type: 'select' });
   }
   if (reportDef.fields.includes('location')) {
     // The report matches current_location exactly, so offer only the
@@ -8245,13 +8328,13 @@ function vehicleConditionLabel(row) {
   return ['Inactive', 'Decommissioned'].includes(row.status) ? row.status : (row.condition ?? 'Good');
 }
 
-// Why a vehicle needs a readiness check (or how long its check still holds), in plain words.
+// Where a vehicle's readiness check stands, in plain words.
 function readinessWhy(row) {
   if (row.readiness_state === 'ready') return row.readiness_days_left > 0 ? `Valid for ${row.readiness_days_left} more day${row.readiness_days_left === 1 ? '' : 's'}` : 'Valid until the end of today';
   if (row.can_confirm_readiness === false) return row.not_ready_reason ?? 'Cannot be checked yet';
-  if (!row.readiness_last_checked) return 'Never checked';
-  const lapsed = Math.floor((Date.now() - new Date(row.readiness_last_checked).getTime()) / 86400000) - 7;
-  return lapsed > 0 ? `Check expired ${lapsed} day${lapsed === 1 ? '' : 's'} ago` : 'Check no longer valid (something changed)';
+  if (!row.readiness_last_checked) return 'Not yet checked';
+  // A check lasts 7 days; one that is younger but no longer counts was undone by a later change.
+  return Date.now() - new Date(row.readiness_last_checked).getTime() > 7 * 86400000 ? 'Expired' : 'Needs re-check';
 }
 
 function vehicleColumns(user, onEdit, deleteRecord, restoreRecord, filterStatus, onViewTicket, onReadinessCheck, view = 'all', onDecommission = null, extra = {}) {
@@ -8263,22 +8346,36 @@ function vehicleColumns(user, onEdit, deleteRecord, restoreRecord, filterStatus,
     { key: 'category', label: 'Category', render: (row) => row.category?.category_name ?? 'Unassigned' },
   ];
   if (view === 'readiness') {
+    columns[0] = { ...columns[0], width: '64px' };
     // A tick box to pick the vehicle for a one-go confirmation (only vehicles that can be confirmed now).
     if (extra.toggle && canDo(user, 'vehicle.readiness_check')) {
       columns.splice(0, 0, {
-        key: 'select', label: '', locked: true, className: 'cell-center',
+        key: 'select', label: '', locked: true, className: 'cell-center', width: '44px',
         render: (row) => (row.can_confirm_readiness === false ? null : (
           <input type="checkbox" aria-label={`Select ${row.vehicle_name}`} checked={(extra.selected ?? []).includes(row.vehicle_id)} onClick={(e) => e.stopPropagation()} onChange={() => extra.toggle(row.vehicle_id)} />
         )),
       });
     }
-    columns.push(
-      { key: 'reason', label: 'Why it needs a check', render: (row) => readinessWhy(row) },
-      { key: 'last_checked', label: 'Last checked', render: (row) => (row.readiness_last_checked ? <span><DateBadge value={row.readiness_last_checked} />{row.readiness_checked_by ? <span className="muted"> by {row.readiness_checked_by}</span> : null}</span> : 'Never') },
-    );
   } else if (view === 'notready') {
     columns.push(
-      { key: 'reason', label: 'Reason not ready', render: (row) => (row.not_ready_reason ?? '-') },
+      {
+        key: 'reason', label: 'Reason not ready',
+        // The system's reason, then a counter when people have added notes.
+        render: (row) => {
+          const count = row.readiness_notes?.length ?? 0;
+          const label = `View ${count} ${count === 1 ? 'note' : 'notes'}`;
+          return (
+            <span className="rn-reason">
+              <span>{row.not_ready_reason ?? '-'}</span>
+              {count > 0 && <button type="button" className="rn-count" title={label} aria-label={label} onClick={() => extra.onEditNote(row)}>+{count}</button>}
+            </span>
+          );
+        },
+      },
+      ...(canDo(user, 'vehicle.readiness_note') ? [{
+        key: 'actions', label: 'Actions', className: 'cell-center',
+        render: (row) => <button type="button" className="icon-btn btn-edit-action" title="Add note" aria-label={`Add note for ${row.vehicle_name}`} onClick={() => extra.onEditNote(row)}><Icon name="document" size={16} /></button>,
+      }] : []),
     );
   } else if (view === 'ready') {
     // Every row here is ready, so availability would only repeat the page: show who confirmed it and how long it holds.
@@ -8319,32 +8416,15 @@ function vehicleColumns(user, onEdit, deleteRecord, restoreRecord, filterStatus,
     );
   }
 
-  const canEditVehicle = canDo(user, 'vehicle.edit');
   const canRestoreVehicle = canDo(user, 'vehicle.restore');
   const canArchiveVehicle = canDo(user, 'vehicle.archive');
   // Readiness checks are a Custodian's hands-on job — give them an Action
   // column even though they can't edit/restore/archive vehicles.
   const canCheckReadiness = canDo(user, 'vehicle.readiness_check') && !!onReadinessCheck;
   if (view === 'notready') {
-    // A vehicle that needs repair but has no ticket yet gets a button that opens the repair proposal for it.
-    if (canDo(user, 'ticket.propose') && extra.onProposeRepair) {
-      columns.push({
-        key: 'action', label: 'Action', locked: true, className: 'cell-center',
-        render: (row) => (row.condition === 'Needs Repair' && !row.open_ticket_id && !row.missing_parts?.length
-          ? <button className="icon-btn btn-propose-action" type="button" title="Propose repair" aria-label={`Propose repair for ${row.vehicle_name}`} onClick={(e) => { e.stopPropagation(); extra.onProposeRepair(row); }}><Icon name="wrench" size={14} /></button>
-          : null),
-      });
-    }
+    // A list to read: the reason column says what each vehicle needs.
   } else if (view === 'ready') {
-    // Re-check shows up once the check has two days or less left.
-    if (canCheckReadiness) {
-      columns.push({
-        key: 'action', label: 'Action', locked: true, className: 'cell-center',
-        render: (row) => (row.readiness_days_left <= 2 && row.can_confirm_readiness !== false
-          ? <button className="icon-btn readiness-icon-btn" type="button" title="Re-check readiness" aria-label={`Re-check readiness of ${row.vehicle_name}`} onClick={(e) => { e.stopPropagation(); onReadinessCheck(row); }}><Icon name="checkCircle" size={16} /></button>
-          : null),
-      });
-    }
+    // No actions here: a lapsed check returns the vehicle to the Readiness Check page.
   } else if (view === 'readiness') {
     // The Custodian's queue. The check button is greyed out, with the reason, while the vehicle cannot be
     // confirmed yet (for example an open ticket).
@@ -8354,6 +8434,7 @@ function vehicleColumns(user, onEdit, deleteRecord, restoreRecord, filterStatus,
         label: 'Action',
         locked: true,
         className: 'cell-center',
+        width: '90px',
         render: (row) => {
           if (['Inactive', 'Decommissioned'].includes(row.status)) return null;
           // Already checked (a fresh passing check): show a tick in place of the button.
@@ -8372,7 +8453,7 @@ function vehicleColumns(user, onEdit, deleteRecord, restoreRecord, filterStatus,
         },
       });
     }
-  } else if (canEditVehicle || canRestoreVehicle || canArchiveVehicle || !!onViewTicket) {
+  } else if (canRestoreVehicle || (canArchiveVehicle && onDecommission)) {
     columns.push({
       key: 'action',
       label: 'Action',
@@ -8400,7 +8481,7 @@ function vehicleColumns(user, onEdit, deleteRecord, restoreRecord, filterStatus,
 function categoryColumns(onEdit, deleteRecord, canManage = true) {
   const columns = [
     { key: 'id', label: 'ID', width: '6%', locked: true, className: 'cell-center', render: (row) => row.category_id },
-    { key: 'category', label: 'Vehicle Type', width: '18%', render: (row) => row.category_name },
+    { key: 'category', label: 'Category', width: '18%', render: (row) => row.category_name },
     { key: 'domain', label: 'Domain', width: '10%', className: 'cell-center', render: (row) => <StatusBadge value={row.domain ?? 'Land'} /> },
     { key: 'vehicles', label: 'Vehicles', width: '9%', className: 'cell-center', render: (row) => row.vehicles_count ?? 0 },
     { key: 'description', label: 'Description', width: '49%', render: (row) => row.description ?? '-' },
@@ -8413,7 +8494,7 @@ function categoryColumns(onEdit, deleteRecord, canManage = true) {
       render: (row) => (
         <div className="row-actions">
           <button className="btn-edit-action icon-btn" onClick={() => onEdit(row)} type="button" title="Edit" aria-label="Edit"><Icon name="edit" size={14} /></button>
-          <button className="btn-delete-action icon-btn" onClick={() => deleteRecord(`/categories/${row.category_id}`, 'Category deleted.', `Delete the "${row.category_name}" vehicle type? This cannot be undone.`)} type="button" title="Delete" aria-label="Delete"><Icon name="trash" size={14} /></button>
+          <button className="btn-delete-action icon-btn" onClick={() => deleteRecord(`/categories/${row.category_id}`, 'Category deleted.', `Delete the "${row.category_name}" category? This cannot be undone.`)} type="button" title="Delete" aria-label="Delete"><Icon name="trash" size={14} /></button>
         </div>
       ),
     },
@@ -8435,7 +8516,7 @@ function userColumns(onEdit, onToggleActive, currentUserId, onResend, onView) {
         </span>
       );
     } },
-    { key: 'status', label: 'Status', className: 'cell-center', render: (row) => <StatusBadge value={row.is_active ? 'Active' : 'Inactive'} /> },
+    { key: 'status', label: 'Status', className: 'cell-center', render: (row) => <StatusBadge value={accountStatus(row)} /> },
     {
       key: 'action',
       label: 'Action',
@@ -8516,42 +8597,29 @@ function locationColumns(currentUser, onViewOnMap, onEdit) {
   ];
 }
 
-function conditionColumns(user, onViewVehicle, onScheduleMaintenance, nextScheduleFor, onOpenSchedule) {
-  // One row per vehicle with its latest condition. The actions are the three things done from here.
+function conditionColumns(repairTicketsFor, onOpenTicket) {
+  // One row per vehicle with its latest condition. A check is recorded with the button above the list.
   const columns = [
     { key: 'id', label: 'Vehicle ID', locked: true, className: 'cell-center', render: (row) => recordNumber(row.vehicle ?? { vehicle_id: row.vehicle_id }, 'vehicle_id') },
     { key: 'vehicle', label: 'Vehicle', locked: true, render: (row) => <span className="row-title-text">{row.vehicle?.vehicle_name ?? '-'}</span> },
     { key: 'plate', label: 'Plate Number', className: 'cell-center', render: (row) => row.vehicle?.plate_number ?? '-' },
     { key: 'result', label: 'Current Condition', className: 'cell-center', render: (row) => <StatusBadge value={currentCondition(row)} /> },
-    { key: 'checked_by', label: 'Last Checked By', className: 'cell-center', render: (row) => row.checked_by?.name ?? '-' },
-    { key: 'date', label: 'Last Checked', className: 'cell-center', render: (row) => <DateBadge value={row.created_at} /> },
     {
-      key: 'next_schedule',
-      label: 'Next Scheduled Service',
+      key: 'repair_ticket',
+      label: 'Repair Ticket',
       render: (row) => {
-        const schedule = nextScheduleFor?.(row);
-        if (!schedule) return '-';
-        const text = `${schedule.maintenance_type} · ${formatDate(schedule.scheduled_date)}${schedule.status === 'Pending Approval' ? ' (pending approval)' : ''}`;
-        return onOpenSchedule
-          ? <button type="button" style={{ background: 'none', border: 0, padding: 0, color: 'inherit', textDecoration: 'underline', cursor: 'pointer', font: 'inherit' }} onClick={() => onOpenSchedule(schedule)}>{text}</button>
-          : text;
+        const tickets = repairTicketsFor(row);
+        if (!tickets.length) return <span className="muted">-</span>;
+        const stage = { 'Pending Approval': 'Waiting for approval', Active: 'In progress', 'For Verification': 'Waiting for verification' };
+        return tickets.map((ticket) => (
+          <button key={ticket.ticket_id} type="button" className="issue-reporter-link" style={{ display: 'block' }} onClick={() => onOpenTicket(ticket)}>
+            #{ticketNumber(ticket)} · {stage[ticket.status] ?? ticket.status}
+          </button>
+        ));
       },
     },
-    {
-      key: 'action',
-      label: 'Action',
-      locked: true,
-      className: 'cell-center',
-      render: (row) => (
-        <div className="row-actions condition-record-actions">
-          <button className="btn-view-action icon-btn" onClick={() => onViewVehicle(row)} type="button" title="View vehicle" aria-label="View vehicle"><Icon name="eye" size={14} /></button>
-          {onScheduleMaintenance && (
-            <button className="btn-view-action icon-btn" onClick={() => onScheduleMaintenance(row)} type="button" title="Maintenance Schedule (oil change and other planned upkeep)" aria-label="Maintenance Schedule"><Icon name="calendar" size={14} /></button>
-          )}
-          {/* A condition check is recorded with the "Add Condition Check" button above the list, not per row. */}
-        </div>
-      ),
-    },
+    { key: 'checked_by', label: 'Last Checked By', className: 'cell-center', render: (row) => row.checked_by?.name ?? '-' },
+    { key: 'date', label: 'Last Checked', className: 'cell-center', render: (row) => <DateBadge value={row.created_at} /> },
   ];
   return columns;
 }
@@ -9442,7 +9510,7 @@ function MaintenanceScheduleActions({ iconOnly = false, row, currentUser, onEdit
       {onStopRepeat && row.recurrence_months && ['Pending Approval', 'Scheduled'].includes(row.status) && canDo(currentUser, 'schedule.stop_repeat') && <button className={actionClass('is-warning')} onClick={() => onStopRepeat(row)} type="button" title="Stop repeating" aria-label="Stop repeating"><Icon name="ban" size={14} />{!iconOnly && <span>Stop repeating</span>}</button>}
       {canRecordWork && (() => {
         // Before the schedule has become a job, this starts it; afterwards it opens the job to log the repair.
-        const label = row.resulting_ticket_id ? 'Record Repair Work' : 'Start Job';
+        const label = row.resulting_ticket_id ? 'Finish Service' : 'Start Job';
         return <button className={iconOnly ? 'icon-btn btn-view-action' : actionClass('is-success')} onClick={() => onRecordWork(row)} type="button" title={label} aria-label={label}><Icon name="wrench" size={iconOnly ? 16 : 14} />{!iconOnly && <span>{label}</span>}</button>;
       })()}
       {becameTicket && <button className={actionClass('is-ticket')} onClick={() => onViewTicket({ ticket_id: row.resulting_ticket_id })} type="button" aria-label={`View Ticket #${ticketNumber(row.resulting_ticket ?? { ticket_id: row.resulting_ticket_id })}`} title={`This schedule became Ticket #${ticketNumber(row.resulting_ticket ?? { ticket_id: row.resulting_ticket_id })} — open it`}><Icon name="ticket" size={14} />{!iconOnly && <span>Ticket #{ticketNumber(row.resulting_ticket ?? { ticket_id: row.resulting_ticket_id })}</span>}</button>}
@@ -9707,11 +9775,49 @@ function reportColumns(rows) {
   return [...relationColumns, ...plainColumns];
 }
 
+// The columns shown and printed: only what a reader needs, so the table fits the page.
+// The CSV export keeps every field.
+function reportDisplayColumns(type, rows) {
+  if (!rows?.length) return reportColumns(rows);
+  const column = (label, render) => ({ label, render: (row) => render(row) || '—' });
+  const date = (label, key) => column(label, (row) => (row[key] ? formatDate(row[key]) : ''));
+  const vehicle = column('Vehicle', (row) => row.vehicle?.vehicle_name);
+  const plate = column('Plate No.', (row) => row.vehicle?.plate_number);
+
+  if (type === 'Vehicle Issue Report') {
+    return [date('Reported', 'created_at'), vehicle, plate, column('Issue type', (row) => row.issue_type), column('Description', (row) => row.issue_description),
+      column('Severity', (row) => row.severity_level), column('Reported by', (row) => row.reported_by?.name), column('Status', (row) => row.status)];
+  }
+  if (type === 'Vehicle Maintenance Report') {
+    return [vehicle, plate, column('Type', (row) => row.maintenance_type), column('Problem', (row) => row.problem_reason), column('Work done', (row) => row.action_taken),
+      column('Mechanic', (row) => row.maintenance_personnel?.name), date('Started', 'date_started'), date('Completed', 'date_completed'),
+      column('Status', (row) => row.progress_status), column('Cost', (row) => formatReportValue('maintenance_cost', row.maintenance_cost))];
+  }
+  if (type === 'Vehicle Maintenance Schedule Report') {
+    return [vehicle, plate, column('Service', (row) => row.maintenance_type), date('Scheduled for', 'scheduled_date'), column('Assigned to', (row) => row.assigned_to_user?.name),
+      column('Notes', (row) => row.notes), column('Status', (row) => row.status)];
+  }
+  if (type === 'Vehicle History Report') {
+    return [date('Date', 'created_at'), vehicle, plate, column('Activity', (row) => row.activity_type), column('Details', (row) => row.description), column('By', (row) => row.updated_by?.name)];
+  }
+  return [column('ID', (row) => recordNumber(row, 'vehicle_id')), column('Vehicle', (row) => row.vehicle_name), column('Plate No.', (row) => row.plate_number),
+    column('Category', (row) => row.category?.category_name), column('Brand and model', (row) => [row.brand, row.model].filter(Boolean).join(' ')), column('Year', (row) => row.year_model),
+    column('Capacity', (row) => row.capacity), column('Color', (row) => row.vehicle_color), column('Location', (row) => row.current_location),
+    column('Status', (row) => row.status), column('Condition', (row) => row.condition)];
+}
+
 // Flat, CSV-exportable version of the same columns `reportColumns` renders
 // for on-screen/print display — `exportRowsToCsv` needs a `value(row)`
 // shape rather than `render(row)`.
 function reportExportColumns(rows) {
   return reportColumns(rows).map((col) => ({ label: col.label, value: (row) => col.render(row) }));
+}
+
+// An account is only "Active" once its owner has signed in and chosen their own password.
+function accountStatus(account) {
+  if (account.is_active === false || account.is_active === 0) return 'Inactive';
+  if (!account.must_change_password) return 'Active';
+  return parseTimestamp(account.temp_password_expires_at) < new Date() ? 'Invitation expired' : 'Invited';
 }
 
 function StatusBadge({ value }) {
@@ -9850,8 +9956,8 @@ function moduleRequest(moduleKey, editTarget, payload) {
 
   if (moduleKey === 'categories') {
     return (editTarget && editTarget.category_id)
-      ? { method: 'put', path: `/categories/${editTarget.category_id}`, success: 'Vehicle type updated.' }
-      : { method: 'post', path: '/categories', success: 'Vehicle type added.' };
+      ? { method: 'put', path: `/categories/${editTarget.category_id}`, success: 'Category updated.' }
+      : { method: 'post', path: '/categories', success: 'Category added.' };
   }
 
   if (moduleKey === 'users') {
@@ -10838,11 +10944,11 @@ function TicketCorrectionForm({ ticket, lookups, onSubmit }) {
       <p className="notice warning">{ticket.correction_reason}</p>
       <p>Update the same proposal. It will return to Admin review; no repair work starts until approved.</p>
       <form onSubmit={async (event) => { event.preventDefault(); if (busy) return; setBusy(true); try { await onSubmit({ ticket_description: description, priority, sub_issues: rows.map((row) => ({ ...row, maintenance_type: row.maintenance_type || null })), ...(external ? { external_work_scope: scope, external_reason: reason } : {}) }); } finally { setBusy(false); } }}>
-        <label><span>Details *</span><textarea required rows={3} value={description} onChange={(event) => setDescription(event.target.value)} /></label>
+        <label><span>Notes *</span><textarea required rows={3} value={description} onChange={(event) => setDescription(event.target.value)} /></label>
         <label><span>Priority *</span><SearchableSelect required value={priority} onChange={(event) => setPriority(event.target.value)}>{(lookups.priorities ?? []).map((value) => <option key={value} value={value}>{value}</option>)}</SearchableSelect></label>
         {rows.map((row, index) => <div className="proposal-subissue" key={row.sub_issue_id}>
           <label><span>Work item {index + 1} *</span><input required maxLength={255} value={row.title} onChange={(event) => setRows((values) => values.map((value, i) => i === index ? { ...value, title: event.target.value } : value))} /></label>
-          <label><span>Repair Type (optional)</span><CreatableSelect value={row.maintenance_type} options={lookups.maintenance_types ?? []} catalogEndpoint="/maintenance-types" newItemLabel="repair type" onChange={(value) => setRows((values) => values.map((item, i) => i === index ? { ...item, maintenance_type: value } : item))} /></label>
+          <label><span>Repair Type (optional)</span><CreatableSelect value={row.maintenance_type} options={lookups.maintenance_types ?? []} catalogEndpoint="/maintenance-types" newItemLabel="repair type" excludeName={isRoutineType} onChange={(value) => setRows((values) => values.map((item, i) => i === index ? { ...item, maintenance_type: value } : item))} /></label>
         </div>)}
         {external && <><label><span>Reason for external work *</span><CreatableSelect required value={reason} onChange={setReason} options={lookups.external_reasons ?? []} placeholder="Select a reason or type to add new" newItemLabel="reason" catalogEndpoint="/external-reasons" /></label><label><span>External work details *</span><textarea required rows={3} value={scope} onChange={(event) => setScope(event.target.value)} /></label></>}
         <button className="primary-button" type="submit" disabled={busy}>{busy ? 'Submitting...' : 'Resubmit for Admin Review'}</button>
@@ -10999,7 +11105,7 @@ function TicketProposalReviewForm({ ticket, lookups, onApprove, onDecline, onUnd
           {/* An external proposal's details are shown once, in the block below. */}
           {!isExternalTicket && (
             <label>
-              <span>Details</span>
+              <span>Notes</span>
               <textarea rows={3} value={fields.ticket_description} onChange={(e) => setField('ticket_description', e.target.value)} />
             </label>
           )}
@@ -11037,7 +11143,7 @@ function TicketProposalReviewForm({ ticket, lookups, onApprove, onDecline, onUnd
               value={row.maintenance_type}
               onChange={(v) => updateSubRow(index, { maintenance_type: v })}
               options={lookups.maintenance_types ?? []}
-              newItemLabel="repair type"
+              newItemLabel="repair type" excludeName={isRoutineType}
               catalogEndpoint="/maintenance-types"
             />
           </label>
@@ -11161,7 +11267,7 @@ function TwoColumnSubIssueEditor({ items, onChange, maintenanceTypeOptions, mech
             onChange={(v) => setDraft((d) => ({ ...d, maintenance_type: v }))}
             options={maintenanceTypeOptions ?? []}
             placeholder="Select a category or type to add new"
-            newItemLabel="repair type"
+            newItemLabel="repair type" excludeName={isRoutineType}
             catalogEndpoint="/maintenance-types"
           />
         </label>
@@ -12386,7 +12492,7 @@ function ProposeTicketPage({ onBack, ticketLookups, onProposeTicket, onCreated, 
                   onChange={(v) => setField('external_maintenance_type', v)}
                   options={ticketLookups?.maintenance_types ?? []}
                   placeholder="Select a category or type to add new"
-                  newItemLabel="repair type"
+                  newItemLabel="repair type" excludeName={isRoutineType}
                   catalogEndpoint="/maintenance-types"
                 />
               </label>
@@ -12453,12 +12559,12 @@ function ProposeTicketPage({ onBack, ticketLookups, onProposeTicket, onCreated, 
 
         {isInHouse && (
         <section className="veh-card veh-card-form ticket-issue-section">
-          <div className="veh-card-head"><Icon name="alert" size={16} /><h4>{embedded ? 'Repair details & priority' : '3. Describe the issue'}</h4></div>
+          <div className="veh-card-head"><Icon name="alert" size={16} /><h4>{embedded ? 'Notes & priority' : '3. Describe the issue'}</h4></div>
           <div className="ticket-issue-fields">
             {/* No Ticket Title field — it's automatic (vehicle + repair type),
                 and the Admin folds the ticket's own # into it on approval. */}
             <label>
-              <span>Details <span className="required-asterisk">*</span></span>
+              <span>Notes <span className="required-asterisk">*</span></span>
               <textarea required rows={3} value={liveValues.ticket_description ?? ''} onChange={(e) => setField('ticket_description', e.target.value)} />
             </label>
             <label className="ticket-priority-field">
@@ -13254,7 +13360,7 @@ function VehicleProfilePage({ vehicleId, lookups, allHubs, basePath, canManage =
           <h2>{vehicle.vehicle_name}</h2>
           <div className="vehicle-profile-subtitle">
             <span className="vehicle-profile-plate">{vehicle.category?.domain ?? 'Land'}.{vehicle.plate_number}</span>
-            <span>{vehicle.category?.category_name ?? 'Unassigned vehicle type'}</span>
+            <span>{vehicle.category?.category_name ?? 'Unassigned category'}</span>
           </div>
         </div>
         <div className="vehicle-profile-actions">
@@ -13475,7 +13581,7 @@ function VehicleProfilePage({ vehicleId, lookups, allHubs, basePath, canManage =
               <dl className="veh-report-grid">
                 <div><dt>{plateFieldLabel(vehicle.category?.domain)}</dt><dd>{vehicle.plate_number}</dd></div>
                 <div><dt>Vehicle Name</dt><dd>{vehicle.vehicle_name}</dd></div>
-                <div><dt>Vehicle Type</dt><dd>{vehicle.category?.category_name ?? 'Unassigned'}</dd></div>
+                <div><dt>Category</dt><dd>{vehicle.category?.category_name ?? 'Unassigned'}</dd></div>
                 <div><dt>Brand / Model</dt><dd>{`${vehicle.brand ?? '-'} ${vehicle.model ?? ''}`.trim() || '-'}</dd></div>
                 <div><dt>Year Model</dt><dd>{vehicle.year_model ?? '-'}</dd></div>
                 <div><dt>Capacity</dt><dd>{vehicle.capacity ?? '-'}</dd></div>
@@ -14288,9 +14394,13 @@ function LogRepairsPage({ ticket, vehicleOptions = [], onBack, onSubmit, onDirty
   // ticked from the start; parts from another vehicle stays one tick away.
   const isScheduledJob = ticket?.title === 'Scheduled Maintenance';
   const [doesStandard, setDoesStandard] = useState(isScheduledJob);
+  // Routine servicing is not a fault being fixed: no repair method to choose, just what was done.
+  const isService = isScheduledJob && !['external', 'cannibalized'].includes(ticket?.repair_type);
   const [usesDonorParts, setUsesDonorParts] = useState(false);
   const chosenRepairType = usesDonorParts ? 'cannibalized' : (doesStandard ? 'in_house' : '');
   const [noRepairOpen, setNoRepairOpen] = useState(false);
+  // A service starts with just its buttons; '' until the mechanic picks 'finish' or 'return'.
+  const [serviceStep, setServiceStep] = useState('');
   const [returnOpen, setReturnOpen] = useState(false);
   // A mechanic first says what they are doing with the job, then sees only what that choice needs.
   const [outcome, setOutcome] = useState('');
@@ -14332,13 +14442,16 @@ function LogRepairsPage({ ticket, vehicleOptions = [], onBack, onSubmit, onDirty
   // disabled, since a mechanic may still want to note something early.
   const needsShopCycle = repairType === 'external' && (!ticket.external_sent_at || !ticket.external_returned_at || ticket.verification_verdict === 'Rejected');
   const awaitingShopReturn = repairType === 'external' && !!ticket.external_sent_at && !ticket.external_returned_at;
-  const outcomeMode = isMechanic && ticket.repair_type !== 'external' && !!(onNoRepair || onReturnToAdmin);
+  const outcomeMode = !isService && isMechanic && ticket.repair_type !== 'external' && !!(onNoRepair || onReturnToAdmin);
   // The shop tester, while the vehicle is still at the shop, only needs the receive form: no repair log, parts or files yet.
   const receiveOnly = isMechanic && awaitingShopReturn;
   const showRepairForm = (!outcomeMode || outcome === 'repair') && !receiveOnly;
 
+  const guided = isService && isMechanic;
+
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (guided && serviceStep !== 'finish') { setServiceStep('finish'); return; }
     if (!repairType || methodBusy) {
       notify?.({ type: 'error', text: 'Choose a repair method before submitting the repair log.' });
       return;
@@ -14349,7 +14462,7 @@ function LogRepairsPage({ ticket, vehicleOptions = [], onBack, onSubmit, onDirty
       return;
     }
     if (repairType !== 'external' && doesStandard && !repairLogs.trim()) {
-      notify?.({ type: 'error', text: 'Describe the work performed for the standard repair.' });
+      notify?.({ type: 'error', text: isService ? 'Describe the work done.' : 'Describe the work performed for the standard repair.' });
       return;
     }
     const namedParts = parts.filter((p) => p.name.trim());
@@ -14392,7 +14505,8 @@ function LogRepairsPage({ ticket, vehicleOptions = [], onBack, onSubmit, onDirty
     } finally { setMethodBusy(false); }
   };
   const idBase = `lr-${ticket.sub_issue_id ?? ticket.ticket_id}`;
-  const workDescription = ticket.work_order_notes ?? ticket.ticket_description;
+  const workDescription = (ticket.work_order_notes ?? ticket.ticket_description)
+    ?.replace(/^Created from the approved Scheduled Service #\d+, due (\d{4}-\d{2}-\d{2})[^.]*\./, (match, due) => `Due ${formatDate(due)}.`);
   const namedPartCount = parts.filter((p) => p.name.trim()).length;
   const dimWhileAtShop = { opacity: awaitingShopReturn ? 0.5 : 1 };
 
@@ -14442,13 +14556,13 @@ function LogRepairsPage({ ticket, vehicleOptions = [], onBack, onSubmit, onDirty
               type and status already live in the header above, so this
               only carries what the header doesn't: what to fix and why. */}
           <section className="lr-group lr-workorder" aria-labelledby={`${idBase}-wo`}>
-            <h4 className="lr-section-label" id={`${idBase}-wo`}>Work Order Overview</h4>
+            <h4 className="lr-section-label" id={`${idBase}-wo`}>{isService ? 'Service Details' : 'Work Order Overview'}</h4>
             <div className="lr-wo-body">
             {ticket.vehicle?.photo_url && <img className="lr-wo-photo" src={resolvePhotoUrl(ticket.vehicle.photo_url)} alt={ticket.vehicle.vehicle_name ?? 'Vehicle'} />}
             <dl className="lr-kv">
-              <div><dt>Repair Item</dt><dd>{isScheduledJob && ticket.maintenance_type ? `${ticket.maintenance_type} (scheduled service)` : ticket.title}</dd></div>
-              <div><dt>Main Issue</dt><dd>{ticketTitle(ticket)}</dd></div>
-              {workDescription && <div className="lr-kv-wide"><dt>Description</dt><dd>{workDescription}</dd></div>}
+              <div><dt>{isService ? 'Service' : 'Repair Item'}</dt><dd>{isScheduledJob && ticket.maintenance_type ? (isService ? ticket.maintenance_type : `${ticket.maintenance_type} (scheduled service)`) : ticket.title}</dd></div>
+              {!isService && <div><dt>Main Issue</dt><dd>{ticketTitle(ticket)}</dd></div>}
+              {workDescription && <div className="lr-kv-wide"><dt>{isService ? 'Details' : 'Description'}</dt><dd>{workDescription}</dd></div>}
             </dl>
             </div>
           </section>
@@ -14508,7 +14622,7 @@ function LogRepairsPage({ ticket, vehicleOptions = [], onBack, onSubmit, onDirty
           )}
 
           {/* The primary task — visually the heaviest group on the page. */}
-          {showRepairForm && <section className="lr-group lr-primary" aria-labelledby={`${idBase}-rw`}>
+          {showRepairForm && !isService && <section className="lr-group lr-primary" aria-labelledby={`${idBase}-rw`}>
             <h4 className="lr-section-label" id={`${idBase}-rw`}>Repair Details</h4>
             <div className="lr-field">
               <span className="lr-label" id={`${idBase}-type`}>Repair Method</span>
@@ -14602,18 +14716,26 @@ function LogRepairsPage({ ticket, vehicleOptions = [], onBack, onSubmit, onDirty
             </section>
           )}
 
-          {showRepairForm && <section className="lr-group">
+          {showRepairForm && (!guided || serviceStep === 'finish') && <section className="lr-group">
             <div className="lr-field">
-              <label className="lr-label" htmlFor={`${idBase}-work`}>Work Performed {(doesStandard || !repairType) && <abbr className="required-asterisk" title="required">*</abbr>}</label>
+              <label className="lr-label" htmlFor={`${idBase}-work`}>{isService ? 'Work done' : 'Work Performed'} {(doesStandard || !repairType) && <abbr className="required-asterisk" title="required">*</abbr>}</label>
               <textarea
                 id={`${idBase}-work`}
+                autoFocus={guided}
                 className="lr-textarea"
                 required={doesStandard || !repairType}
                 rows={4}
-                placeholder={repairType === 'cannibalized' && !doesStandard ? 'Optional — add repair details if you also repaired something (a part-only job can leave this blank).' : 'Describe what you repaired, what you found, what you replaced, adjustments made, and testing performed.'}
+                placeholder={isService ? 'e.g. Changed oil and filters, checked brakes and tires.' : repairType === 'cannibalized' && !doesStandard ? 'Optional — add repair details if you also repaired something (a part-only job can leave this blank).' : 'Describe what you repaired, what you found, what you replaced, adjustments made, and testing performed.'}
                 value={repairLogs}
                 onChange={(e) => { setRepairLogs(e.target.value); onDirty?.(); }}
               />
+            </div>
+          </section>}
+
+          {guided && serviceStep === 'return' && <section className="lr-group">
+            <div className="lr-field">
+              <label className="lr-label" htmlFor={`${idBase}-sr`}>Reason for returning <abbr className="required-asterisk" title="required">*</abbr></label>
+              <textarea id={`${idBase}-sr`} className="lr-textarea" rows={4} autoFocus placeholder="e.g. The parts for this service are not available." value={returnReason} onChange={(e) => setReturnReason(e.target.value)} />
             </div>
           </section>}
 
@@ -14622,11 +14744,27 @@ function LogRepairsPage({ ticket, vehicleOptions = [], onBack, onSubmit, onDirty
           )}
 
           {(showRepairForm || !outcomeMode) && <div className="lr-side-actions lr-main-actions">
-            {!receiveOnly && <p className="lr-hint">
+            {!receiveOnly && !guided && <p className="lr-hint">
               Recorded under Ticket #{ticketNumber(ticket)} · {namedPartCount} part{namedPartCount === 1 ? '' : 's'} · {attachments.length ? `${attachments.length} file${attachments.length === 1 ? '' : 's'} attached` : 'no evidence attached'}
             </p>}
             {needsShopCycle && !receiveOnly && <p className="lr-note">{ticket.verification_verdict === 'Rejected' ? 'Record a new shop visit and return for this rejected repair.' : 'Send to the shop and mark returned before submitting.'}</p>}
-            {isMechanic ? (
+            {guided && serviceStep === '' && <>
+              <button type="button" className="primary-button lr-submit" onClick={() => setServiceStep('finish')}>Finish Service</button>
+              {onReturnToAdmin && <button type="button" className="ghost-button lr-btn-return" onClick={() => setServiceStep('return')}>Return</button>}
+              <button type="button" className="ghost-button cancel-btn lr-cancel" onClick={onBack}>Cancel</button>
+            </>}
+            {guided && serviceStep === 'finish' && <>
+              <button type="submit" className="primary-button lr-submit" disabled={submittingRepair}>{submittingRepair ? 'Submitting...' : 'Submit'}</button>
+              <button type="button" className="ghost-button" disabled={submittingRepair} onClick={() => setServiceStep('')}>Back</button>
+            </>}
+            {guided && serviceStep === 'return' && <>
+              <button type="button" className="primary-button lr-submit" disabled={returnReason.trim().length < 5 || submittingRepair}
+                onClick={async () => { setSubmittingRepair(true); try { await onReturnToAdmin(ticket, { reason: returnReason.trim() }); } finally { setSubmittingRepair(false); } }}>
+                Submit
+              </button>
+              <button type="button" className="ghost-button" disabled={submittingRepair} onClick={() => setServiceStep('')}>Back</button>
+            </>}
+            {guided ? null : isMechanic ? (
               receiveOnly ? (
                 <button type="button" className="primary-button lr-submit" disabled={shopBusy || !receivedOk || !returnForm.external_return_notes.trim()}
                   onClick={async () => { if (shopBusy) return; setShopBusy(true); try { await onExternalReturn(ticket, { external_return_notes: returnForm.external_return_notes.trim() }); } finally { setShopBusy(false); } }}>
@@ -14638,7 +14776,7 @@ function LogRepairsPage({ ticket, vehicleOptions = [], onBack, onSubmit, onDirty
             ) : (
               <p className="lr-note">{ticket.external_returned_at ? 'The vehicle is back from the shop. A Maintenance Personnel will test it and submit it. You will verify it afterwards.' : 'Record the hand-over to the shop here. The Maintenance Personnel receives the vehicle back and tests it.'}</p>
             )}
-            {isMechanic && onNoRepair && repairType !== 'external' && !outcomeMode && (
+            {isMechanic && !isService && onNoRepair && repairType !== 'external' && !outcomeMode && (
               <div className={`lr-field lr-no-repair${noRepairOpen ? ' is-open' : ''}`}>
                 {!noRepairOpen
                   ? <button type="button" className="ghost-button lr-btn-norepair" onClick={() => setNoRepairOpen(true)}>No repair needed</button>
@@ -14664,7 +14802,7 @@ function LogRepairsPage({ ticket, vehicleOptions = [], onBack, onSubmit, onDirty
                 </button>
               </div>
             )}
-            {isMechanic && onReturnToAdmin && !outcomeMode && (
+            {isMechanic && !guided && onReturnToAdmin && !outcomeMode && (
               <div className={`lr-field lr-no-repair${returnOpen ? ' is-open' : ''}`}>
                 {!returnOpen
                   ? <button type="button" className="ghost-button lr-btn-return" onClick={() => setReturnOpen(true)}>Return to Admin</button>
@@ -14681,7 +14819,7 @@ function LogRepairsPage({ ticket, vehicleOptions = [], onBack, onSubmit, onDirty
                   )}
               </div>
             )}
-            <button className="ghost-button cancel-btn lr-cancel" onClick={onBack} type="button">Cancel</button>
+            {!guided && <button className="ghost-button cancel-btn lr-cancel" onClick={onBack} type="button">Cancel</button>}
           </div>}
 
 
@@ -14694,7 +14832,7 @@ function LogRepairsPage({ ticket, vehicleOptions = [], onBack, onSubmit, onDirty
               Part Name + Cost model the backend stores (a joined string +
               one total), so no quantity/unit-cost fields are invented. */}
            {repairType !== 'external' ? <section className="lr-side-group" style={dimWhileAtShop} aria-labelledby={`${idBase}-parts`}>
-            <h4 className="lr-section-label" id={`${idBase}-parts`}>Parts &amp; Materials <span className="lr-hint">(optional)</span></h4>
+            <h4 className="lr-section-label" id={`${idBase}-parts`}>{isService ? 'Parts used' : 'Parts & Materials'} <span className="lr-hint">(optional)</span></h4>
             {!parts.length && <p className="lr-hint">No parts or costs to record? Leave this section empty.</p>}
             {!!parts.length && <div className="lr-parts" role="table" aria-labelledby={`${idBase}-parts`}>
               <div className="lr-parts-head" role="row">
@@ -14720,14 +14858,14 @@ function LogRepairsPage({ ticket, vehicleOptions = [], onBack, onSubmit, onDirty
             </div>}
             <button type="button" className="lr-link-btn" onClick={addPart}><Icon name="plus" size={13} /> Add Part</button>
             <div className="lr-total">
-              <span>Total Repair Cost</span>
+              <span>{isService ? 'Total cost' : 'Total Repair Cost'}</span>
               <strong>₱{totalCost.toLocaleString('en-US', { minimumFractionDigits: 2 })}</strong>
             </div>
           </section> : <section className="lr-side-group"><h4>Shop cost across visits</h4><p>{ticket.maintenance_cost == null ? 'Cost not yet recorded for every shop visit' : `₱${Number(ticket.maintenance_cost).toLocaleString('en-US', { minimumFractionDigits: 2 })}`}</p><p>Record each visit's invoice amount when marking it returned.</p></section>}
 
 
           </div>
-          <RepairFileCabinet files={attachments} savedFiles={[...(ticket.attachment_files ?? []).map((file) => ({ ...file, url: resolvePhotoUrl(file.url) })), ...(ticket.attachment_url ? [{ url: resolvePhotoUrl(ticket.attachment_url), name: 'Previous repair attachment' }] : [])]} onChange={(files) => { setAttachments(files); onDirty?.(); }} onError={(text) => notify?.({ type: 'error', text })} />
+          <RepairFileCabinet hint={isService ? 'Photos or receipts (optional)' : undefined} files={attachments} savedFiles={[...(ticket.attachment_files ?? []).map((file) => ({ ...file, url: resolvePhotoUrl(file.url) })), ...(ticket.attachment_url ? [{ url: resolvePhotoUrl(ticket.attachment_url), name: 'Previous repair attachment' }] : [])]} onChange={(files) => { setAttachments(files); onDirty?.(); }} onError={(text) => notify?.({ type: 'error', text })} />
         </aside>}
       </form>
     </ModulePanel>
@@ -15090,6 +15228,8 @@ function CreatableSelect({
   extraFields = [],
   // When given, adding a new item goes to its own page (this is called) instead of opening the pop-up form.
   onAddNewPage = null,
+  // Names this particular field does not offer, even though the shared catalog has them.
+  excludeName = null,
 }) {
   const { user: currentUser } = useContext(AuthContext);
   const abilityPrefix = ({ '/categories': 'vehicle_type', '/hubs': 'hub' })[catalogEndpoint] ?? 'catalog';
@@ -15201,10 +15341,11 @@ function CreatableSelect({
   const displayText = valueIsId ? (selectedItem?.name ?? '') : (value ?? '');
   const text = String(open ? draftText : displayText);
   const query = justOpened ? '' : text.trim().toLowerCase();
-  const domainItems = optionDomain == null ? catalogItems : catalogItems.filter((item) => item.domain === optionDomain);
+  const domainItems = (optionDomain == null ? catalogItems : catalogItems.filter((item) => item.domain === optionDomain))
+    .filter((item) => !excludeName?.(item.name));
   const filtered = query ? domainItems.filter((o) => o.name.toLowerCase().includes(query)) : domainItems;
   const hasExactMatch = catalogItems.some((o) => o.name.toLowerCase() === query);
-  const canAddNew = canCreateCatalogItems && query.length > 0 && !hasExactMatch;
+  const canAddNew = canCreateCatalogItems && query.length > 0 && !hasExactMatch && !excludeName?.(query);
 
   const openPanel = () => {
     setDraftText(displayText);
@@ -15572,7 +15713,6 @@ function FilterBar({
   vehicles = [],
   filterCategory,
   setFilterCategory,
-  filterCapacity,
   filterStatus,
   setFilterStatus,
   filterPriority,
@@ -15589,11 +15729,10 @@ function FilterBar({
   setFilterDomain,
   // Hide the Category dropdown on pages where it only adds noise.
   hideCategory = false,
-  // Extra module-specific dropdowns beyond the standard six — each applies
-  // immediately (no "Filter" click needed), unlike the staged fields above.
+  // Extra module-specific dropdowns beyond the standard six.
   // Shape: [{ key, label, options, selected, setSelected }].
   extraFilters = [],
-  // Optional date-range pair (also applies immediately as typed).
+  // Optional date-range pair.
   dateRange = null,
 }) {
   const locations = useMemo(() => {
@@ -15610,57 +15749,22 @@ function FilterBar({
     return Array.from(doms).sort();
   }, [categories]);
 
-  // Draft selections — only applied to the table when "Filter" is clicked.
-  // Each field is an array now, so a dropdown can hold zero, one, or many values.
-  const [draft, setDraft] = useState({
-    category: filterCategory ?? [],
-    capacity: filterCapacity ?? [],
-    status: filterStatus ?? [],
-    priority: filterPriority ?? [],
-    location: filterLocation ?? [],
-    domain: filterDomain ?? [],
-  });
+  const fields = {
+    ...(!hideCategory && { category: [filterCategory ?? [], setFilterCategory] }),
+    ...(statusOptions?.length > 0 && { status: [filterStatus ?? [], setFilterStatus] }),
+    ...(priorityOptions?.length > 0 && setFilterPriority && { priority: [filterPriority ?? [], setFilterPriority] }),
+    ...(setFilterLocation && { location: [filterLocation ?? [], setFilterLocation] }),
+    ...(setFilterDomain && { domain: [filterDomain ?? [], setFilterDomain] }),
+    ...Object.fromEntries(extraFilters.map((f) => [`extra_${f.key}`, [f.selected, f.setSelected]])),
+    ...(dateRange && { start: [dateRange.start, dateRange.setStart], end: [dateRange.end, dateRange.setEnd] }),
+    ...(statusControls && { work: [statusControls.value, statusControls.apply] }),
+  };
 
-  // Keep the draft in sync when applied filters are reset externally
-  // (e.g. switching modules clears all filters).
-  const fleetFilterKey = JSON.stringify([filterCategory, filterCapacity, filterStatus, filterPriority, filterLocation, filterDomain]);
-  const [previousFleetFilterKey, setPreviousFleetFilterKey] = useState(fleetFilterKey);
-  if (previousFleetFilterKey !== fleetFilterKey) {
-    setPreviousFleetFilterKey(fleetFilterKey);
-    setDraft({
-      category: filterCategory ?? [],
-      capacity: filterCapacity ?? [],
-      status: filterStatus ?? [],
-      priority: filterPriority ?? [],
-      location: filterLocation ?? [],
-      domain: filterDomain ?? [],
-    });
-
-  }
-
-  const extraFiltersJsx = extraFilters.map((f) => (
-    <div className="filter-date-group" key={f.key}>
-      <span>{f.label}</span>
-      <MultiSelectDropdown
-        placeholder={`All ${f.label}`}
-        options={f.options}
-        selected={f.selected}
-        onChange={f.setSelected}
-      />
+  const dropdown = (draft, change, name, label, placeholder, options) => (
+    <div className="filter-date-group" key={name}>
+      <span>{label}</span>
+      <MultiSelectDropdown placeholder={placeholder} options={options} selected={draft[name]} onChange={(value) => change({ [name]: value })} />
     </div>
-  ));
-
-  const dateRangeJsx = dateRange && (
-    <>
-      <div className="filter-date-group">
-        <span>From Date</span>
-        <DateFilterInput value={dateRange.start || '2026-01-01'} onChange={dateRange.setStart} />
-      </div>
-      <div className="filter-date-group">
-        <span>To Date</span>
-        <DateFilterInput value={dateRange.end || '2026-12-31'} onChange={dateRange.setEnd} />
-      </div>
-    </>
   );
 
   return (
@@ -15669,74 +15773,28 @@ function FilterBar({
         <span>Filters:</span>
       </div>
 
-      {/* Category Dropdown */}
-      {!hideCategory && <div className="filter-date-group">
-        <span>Category</span>
-        <MultiSelectDropdown
-          placeholder="All Categories"
-          options={categoryFilterOptions(categories, vehicles)}
-          selected={draft.category}
-          onChange={(vals) => { setDraft((d) => ({ ...d, category: vals })); setFilterCategory(vals); }}
-        />
-      </div>}
-
-      {/* Status Dropdown */}
-      {statusOptions && statusOptions.length > 0 && (
-        <div className="filter-date-group">
-          <span>{statusLabel}</span>
-          <MultiSelectDropdown
-            placeholder={`All ${pluralizeLabel(statusLabel)}`}
-            options={statusOptions}
-            selected={draft.status}
-            onChange={(vals) => { setDraft((d) => ({ ...d, status: vals })); setFilterStatus(vals); }}
-          />
-        </div>
-      )}
-
-      {/* Priority / Severity / Condition Dropdown */}
-      {priorityOptions && priorityOptions.length > 0 && (
-        <div className="filter-date-group">
-          <span>{priorityLabel}</span>
-          <MultiSelectDropdown
-            placeholder={`All ${pluralizeLabel(priorityLabel)}`}
-            options={priorityOptions}
-            selected={draft.priority}
-            onChange={(vals) => { setDraft((d) => ({ ...d, priority: vals })); if (setFilterPriority) setFilterPriority(vals); }}
-          />
-        </div>
-      )}
-
-      {/* Location/Domain — only Vehicle Management passes their setters. */}
-      {setFilterLocation && (
-        <div className="filter-date-group">
-          <span>Location</span>
-          <MultiSelectDropdown
-            placeholder="All Locations"
-            options={locations}
-            selected={draft.location}
-            onChange={(vals) => { setDraft((d) => ({ ...d, location: vals })); if (setFilterLocation) setFilterLocation(vals); }}
-          />
-        </div>
-      )}
-      {setFilterDomain && (
-        <div className="filter-date-group">
-          <span>Domain</span>
-          <MultiSelectDropdown
-            placeholder="All Domains (Land/Water)"
-            options={domains}
-            selected={draft.domain}
-            onChange={(vals) => { setDraft((d) => ({ ...d, domain: vals })); if (setFilterDomain) setFilterDomain(vals); }}
-          />
-        </div>
-      )}
-
-      {/* Extra module-specific dropdowns and the date range apply
-          immediately, not staged. */}
-      {extraFiltersJsx}
-      {dateRangeJsx}
-
-      {statusControls}
-
+      <DeferredFilters fields={fields}>{(draft, change) => (<>
+        {!hideCategory && dropdown(draft, change, 'category', 'Category', 'All Categories', categoryFilterOptions(categories, vehicles))}
+        {statusOptions?.length > 0 && dropdown(draft, change, 'status', statusLabel, `All ${pluralizeLabel(statusLabel)}`, statusOptions)}
+        {fields.priority && dropdown(draft, change, 'priority', priorityLabel, `All ${pluralizeLabel(priorityLabel)}`, priorityOptions)}
+        {/* Location/Domain — only Vehicle Management passes their setters. */}
+        {setFilterLocation && dropdown(draft, change, 'location', 'Location', 'All Locations', locations)}
+        {setFilterDomain && dropdown(draft, change, 'domain', 'Domain', 'All Domains (Land/Water)', domains)}
+        {extraFilters.map((f) => dropdown(draft, change, `extra_${f.key}`, f.label, `All ${f.label}`, f.options))}
+        {dateRange && (
+          <>
+            <div className="filter-date-group">
+              <span>From Date</span>
+              <DateFilterInput value={draft.start || '2026-01-01'} onChange={(value) => change({ start: value })} />
+            </div>
+            <div className="filter-date-group">
+              <span>To Date</span>
+              <DateFilterInput value={draft.end || '2026-12-31'} onChange={(value) => change({ end: value })} />
+            </div>
+          </>
+        )}
+        {statusControls?.render(draft.work, (value) => change({ work: value }))}
+      </>)}</DeferredFilters>
 
       {trailing && <div className="filter-bar-trailing">{trailing}</div>}
     </div>

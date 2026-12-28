@@ -45,7 +45,7 @@ class AccountMail extends Mailable
             'firstName' => explode(' ', trim($this->user->name))[0],
             'place' => implode(', ', array_filter(['Barangay '.$barangay?->name, $barangay?->city?->name, $barangay?->city?->province?->name])),
             // The sign-in link is always shown, including while VMS runs locally (FRONTEND_URL).
-            'loginUrl' => "{$frontend}/login",
+            'loginUrl' => "{$frontend}/login?email=".urlencode($this->user->email),
         ]);
     }
 }

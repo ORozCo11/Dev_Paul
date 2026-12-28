@@ -36,7 +36,8 @@ html:root[data-theme] .superadmin-shell select, html:root[data-theme] .superadmi
 html:root[data-theme] .superadmin-shell select { padding-right:30px; }
 html:root[data-theme] .superadmin-shell select:disabled { background-color:var(--sa-subtle); color:var(--sa-muted); }
 .superadmin-shell .sa-search { display:flex; align-items:center; gap:9px; flex:2 1 240px; min-width:0; min-height:40px; padding:0 12px; color:var(--sa-muted); border:1px solid var(--sa-border); border-radius:7px; background:var(--sa-surface); }
-html:root[data-theme] .superadmin-shell .sa-search input { min-width:0; width:100%; min-height:38px; padding:8px 0; border:0; box-shadow:none; background:transparent; outline:none; }
+/* !important: the general text-field and dark-mode rules are more specific and would draw a second box inside the search box. */
+.superadmin-shell .sa-search input { min-width:0; width:100%; min-height:38px !important; padding:8px 0 !important; border:0 !important; box-shadow:none !important; background:transparent !important; outline:none !important; }
 .superadmin-shell .sa-search:focus-within { outline:2px solid #93c5fd; border-color:#2563eb; }
 .superadmin-shell .sa-search > svg { flex-shrink:0; }
 .superadmin-shell .sa-search button { display:grid; place-items:center; padding:3px; border:0; background:transparent; color:var(--sa-muted); cursor:pointer; }
@@ -168,10 +169,6 @@ html:root[data-theme] .superadmin-shell .status-badge:is(.deactivated,.deleted,.
 .superadmin-shell .sa-role-form p { margin:0; }
 .superadmin-shell .sa-role-form .sa-filter-field { max-width:none; }
 .superadmin-shell .confirm-overlay { z-index:700; }
-html:root[data-theme] .superadmin-shell .boundary-review-dialog { width:min(920px,94vw); max-width:920px; border-radius:12px; }
-.superadmin-shell .boundary-review-dialog .modal-body { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.5fr); gap:20px; }
-.superadmin-shell .boundary-review-dialog .modal-body > p { font-size:14px; line-height:1.7; }
-.superadmin-shell .boundary-review-dialog .form-actions { grid-column:1/-1; }
 html:root[data-theme] .superadmin-shell .smart-form label > span:first-child { position:static; transform:none; padding:0; margin-bottom:5px; background:transparent; text-transform:none; font-size:13px; letter-spacing:normal; }
 .superadmin-shell .sa-codes { max-width:1040px; margin-inline:auto; }
 .superadmin-shell .sa-codes .sa-filter-field { flex:1 1 200px; max-width:none; }
@@ -196,7 +193,6 @@ html:root[data-theme] .superadmin-shell:has(.sidebar-collapsed) .workspace-foote
  .superadmin-shell .sa-platform-status .focus-donut ul { flex:1 1 180px; width:auto; }
  html:root[data-theme] .superadmin-shell .topbar { flex-wrap:wrap; height:auto; }
  html:root[data-theme] .superadmin-shell .topbar-left, html:root[data-theme] .superadmin-shell .topbar-brand-cluster, html:root[data-theme] .superadmin-shell .map-boundary-selector, html:root[data-theme] .superadmin-shell .dev-impersonate { min-width:0; max-width:100%; flex-wrap:wrap; }
- .superadmin-shell .boundary-review-dialog .modal-body { grid-template-columns:minmax(0,1fr); }
 }
 @media(max-width:760px) {
  html:root[data-theme] .superadmin-shell .content-area { padding:20px 14px; }

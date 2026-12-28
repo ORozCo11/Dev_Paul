@@ -8,7 +8,7 @@ import '../components/RoleDashboard.css';
 import './SuperAdminWorkspace.css';
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import 'leaflet/dist/leaflet.css';
-import BoundaryReviewModal from '../components/BoundaryReviewModal';
+import BarangayBoundaryMap from '../components/BarangayBoundaryMap';
 import api from '../api/axios';
 import Icon from '../components/Icon';
 import WorkspaceFooter from '../components/WorkspaceFooter';
@@ -33,7 +33,7 @@ const TABS = [
 
 const TAB_DESCRIPTIONS = {
   dashboard: 'See which barangays are live, which invitations are waiting, and what needs your attention.',
-  barangays: 'Every barangay of the municipality. Invite its Administrator, replace one, or review a boundary.',
+  barangays: 'Every barangay of the municipality. Invite its Administrator or replace one.',
   users: 'Manage user accounts, roles, and who can log in.',
   activity: 'A chronological record of platform and Super Admin activity.',
   settings: 'Manage your Super Admin account settings and security.',
@@ -97,16 +97,14 @@ function ProfileMenu({ user, open, setOpen, onOpenSettings, onLogout }) {
 
 const apiError = (error, fallback) => { const data = error.response?.data; return (data?.errors && Object.values(data.errors)[0]?.[0]) || data?.message || fallback; };
 
-function BarangayManagementTab({ barangays, users, onPromote, onConfirmBoundary, onDiscardBoundary, onBoundarySaved, initialFilter, onCreateAdmin, onReplaceAdmin, onChangeEmail, onRequestConfirmation }) {
+function BarangayManagementTab({ barangays, users, onPromote, initialFilter, onCreateAdmin, onReplaceAdmin, onChangeEmail, onRequestConfirmation }) {
   const [activeFilter, setActiveFilter] = useState(initialFilter || 'all');
   const [search, setSearch] = useState('');
-  const [boundaryFilter] = useState('');
   const navigate = useNavigate();
   const detailRoute = useMatch('/superadmin/barangays/:barangayId');
   const managingId = detailRoute?.params.barangayId;
   const setManagingId = (id) => navigate(id == null ? '/superadmin/barangays' : `/superadmin/barangays/${id}`);
   const [pickedUserId, setPickedUserId] = useState('');
-  const [reviewingBoundary, setReviewingBoundary] = useState(null);
   const [creatingFor, setCreatingFor] = useState(null);
   const [replacing, setReplacing] = useState(null);
   const [fixingEmail, setFixingEmail] = useState(null);
@@ -116,8 +114,7 @@ function BarangayManagementTab({ barangays, users, onPromote, onConfirmBoundary,
   // Barangays that already have an Administrator come first so the ones in use are not buried on page 3 of 4.
   const order = { expired: 0, invited: 1, active: 2, none: 3 };
   const sorted = [...barangays].sort((a, b) => (order[a.admin_status] ?? 3) - (order[b.admin_status] ?? 3) || String(a.name).localeCompare(String(b.name)));
-  const boundaryStatus = (b) => b.boundary_status === 'verified' ? 'Reviewed' : b.boundary_status === 'needs_review' ? 'Needs Review' : 'Not Found';
-  const filtered = sorted.filter((b) => (activeFilter === 'all' || activeFilter === 'active' && b.admin_status === 'active' || activeFilter === 'waiting' && ['invited', 'expired'].includes(b.admin_status) || activeFilter === 'orphaned' && !b.has_active_admin || activeFilter === 'boundary_review' && b.boundary_status === 'needs_review') && (!boundaryFilter || boundaryStatus(b) === boundaryFilter) && [b.name].join(' ').toLowerCase().includes(search.trim().toLowerCase()));
+  const filtered = sorted.filter((b) => (activeFilter === 'all' || activeFilter === 'active' && b.admin_status === 'active' || activeFilter === 'waiting' && ['invited', 'expired'].includes(b.admin_status) || activeFilter === 'orphaned' && !b.has_active_admin) && [b.name].join(' ').toLowerCase().includes(search.trim().toLowerCase()));
   const managing = barangays.find((b) => String(b.id) === managingId);
   const candidates = managing ? users.filter((account) => account.barangay_id === managing.id) : [];
   const adminBarangayIds = new Set(users.filter((account) => account.role === 'Admin').map((account) => account.barangay_id));
@@ -131,24 +128,30 @@ function BarangayManagementTab({ barangays, users, onPromote, onConfirmBoundary,
     { label: 'Actions', render: (b) => <div className="sa-row-actions"><button type="button" className="ghost-button sa-icon-button sa-icon-edit" aria-label={`View and manage ${b.name}`} title="View / Manage" onClick={() => { setManagingId(b.id); setPickedUserId(''); }}><Icon name="eye" size={17} /></button>{needsAdmin(b) && <button type="button" className="ghost-button sa-icon-button sa-icon-confirm" aria-label={`Create Admin for ${b.name}`} title="Create Admin" onClick={() => setCreatingFor(b)}><Icon name="plus" size={17} /></button>}</div> },
   ];
   return <div className="superadmin-tab">
-    {!managingId && <AdminManagementCard title="Barangays" description="Invite an Administrator, replace one, or review a boundary." summary={<div className="sa-segments">{[['all', 'All Barangays', barangays.length], ['active', 'Signed in', barangays.filter((b) => b.admin_status === 'active').length], ['waiting', 'Invited', waiting.length], ['orphaned', 'No Administrator', orphaned.length]].map(([key, label, count]) => <button key={key} type="button" aria-pressed={activeFilter === key} onClick={() => setActiveFilter(key)}>{label}<span>{count}</span></button>)}</div>} toolbar={<>
+    {!managingId && <AdminManagementCard title="Barangays" description="Invite an Administrator or replace one." summary={<div className="sa-segments">{[['all', 'All Barangays', barangays.length], ['active', 'Signed in', barangays.filter((b) => b.admin_status === 'active').length], ['waiting', 'Invited', waiting.length], ['orphaned', 'No Administrator', orphaned.length]].map(([key, label, count]) => <button key={key} type="button" aria-pressed={activeFilter === key} onClick={() => setActiveFilter(key)}>{label}<span>{count}</span></button>)}</div>} toolbar={<>
       <LocalSearchInput value={search} onChange={setSearch} placeholder="Search barangay..." />
     </>}><PaginatedTable rows={filtered} columns={columns} emptyIcon="pin" emptyMessage="No barangays found" emptyDescription="Try another search or adjust the location and status filters." /></AdminManagementCard>}
     {managingId && !managing && <p role="alert">Barangay not found. <button type="button" className="ghost-button" onClick={() => setManagingId(null)}>Back to Barangays</button></p>}
     {managing && <section className="sa-management-card sa-barangay-page">
+      <div className="sa-barangay-layout">
+      <div className="sa-barangay-main">
       <header className="sa-barangay-page-header"><button type="button" className="ghost-button" onClick={() => setManagingId(null)}><Icon name="arrowLeft" size={15} />Back to Barangays</button><h2>{managing.name}</h2><p>{[managing.city_name, managing.province_name].filter(Boolean).join(', ')}</p></header>
       <div className="sa-barangay-page-grid">
       <dl className="sa-detail-list"><dt>Registered staff</dt><dd>{managing.staff_count}</dd><dt>Administrator</dt><dd>{managing.admin_name ? `${managing.admin_name} (${managing.admin_email})` : 'None yet'}</dd><dt>Status</dt><dd><StatusBadge value={adminLabel(managing)} /></dd></dl>
       {needsAdmin(managing) && <section className="sa-detail-section"><h3>Create Admin</h3><p>This barangay has no Administrator yet. Create the one Admin who will manage its Custodian and Maintenance accounts. A temporary password is emailed to them.</p><button type="button" className="primary-button" onClick={() => setCreatingFor(managing)}><Icon name="plus" size={15} />Create Admin</button></section>}
       {managing.has_active_admin && <section className="sa-detail-section"><h3>Administrator</h3><p>{['invited', 'expired'].includes(managing.admin_status) ? `${managing.admin_name} has not signed in yet. If the email is wrong, change it; the new address gets a fresh temporary password.` : 'Hand this barangay to someone else. The new Admin is invited by email and the current Admin is deactivated.'}</p><div className="sa-row-actions">{['invited', 'expired'].includes(managing.admin_status) && <button type="button" className="ghost-button" onClick={() => setFixingEmail(candidates.find((account) => account.role === 'Admin' && account.is_active))}>Change email</button>}<button type="button" className="ghost-button" onClick={() => setReplacing(managing)}>Replace Admin</button></div></section>}
-      <section className="sa-detail-section sa-barangay-users"><h3>Users in this barangay</h3>{!candidates.length ? <p>No users yet.</p> : <ul className="sa-barangay-user-list">{candidates.map((account) => <li key={account.id}><div><strong>{account.name}</strong><span>{account.role}</span></div><StatusBadge value={account.is_active ? 'Active' : 'Inactive'} /></li>)}</ul>}</section>
       {!managing.has_active_admin && <section className="sa-detail-section"><h3>Recover Administrator</h3>{!activeCandidates.length ? <p>No active staff are available to promote.</p> : <><p>The barangay has no active Admin. Promote an existing staff member to Admin while keeping their current roles and assigned responsibilities, or invite a new Admin above.</p><AdminFilterField label="Staff member"><SearchableSelect value={pickedUserId} onChange={(event) => setPickedUserId(event.target.value)}><option value="">Select a staff member</option>{activeCandidates.map((account) => <option key={account.id} value={account.id}>{account.name} · {account.role}</option>)}</SearchableSelect></AdminFilterField><button type="button" className="primary-button" disabled={!pickedUserId} onClick={() => { const target = activeCandidates.find((account) => String(account.id) === pickedUserId); onRequestConfirmation({ title: 'Recover Administrator', message: `Promote ${target.name} to Admin for ${managing.name}?`, confirmLabel: 'Promote to Admin', variant: 'primary', onConfirm: async () => { const success = await onPromote(target); if (success) setManagingId(null); } }); }}>Promote to Admin</button></>}</section>}
+      </div>
+      </div>
+      <div className="sa-barangay-side">
+      <section className="sa-detail-section sa-barangay-users"><h3>Users in this barangay</h3>{!candidates.length ? <p>No users yet.</p> : <ul className="sa-barangay-user-list">{candidates.map((account) => <li key={account.id}><div><strong>{account.name}</strong><span>{account.role}</span></div><StatusBadge value={!account.is_active ? 'Deactivated' : account.invitation === 'expired' ? 'Invitation expired' : account.invitation === 'invited' ? 'Invited' : 'Active'} /></li>)}</ul>}</section>
+      <BarangayBoundaryMap key={managing.id} barangay={managing} />
+      </div>
       </div>
     </section>}
     {replacing && <ReplaceAdminDrawer barangay={replacing} current={candidates.find((account) => account.role === 'Admin' && account.is_active)} onClose={() => setReplacing(null)} onSubmit={async (b, form) => { const failure = await onReplaceAdmin(b, form); if (!failure) setReplacing(null); return failure; }} />}
     {fixingEmail && <ChangeEmailDrawer account={fixingEmail} onSubmit={onChangeEmail} onClose={() => setFixingEmail(null)} />}
     {creatingFor && <CreateAdminDrawer barangay={creatingFor} onClose={() => setCreatingFor(null)} onSubmit={async (b, form) => { const failure = await onCreateAdmin(b, form); if (!failure) setCreatingFor(null); return failure; }} />}
-    {reviewingBoundary && <BoundaryReviewModal onSaved={onBoundarySaved} barangay={reviewingBoundary} onClose={() => setReviewingBoundary(null)} onConfirm={async () => { if (await onConfirmBoundary(reviewingBoundary)) setReviewingBoundary(null); }} onDiscard={async () => { if (await onDiscardBoundary(reviewingBoundary)) setReviewingBoundary(null); }} />}
   </div>;
 }
 
@@ -369,32 +372,6 @@ export default function SuperAdminWorkspace() {
     }
   };
 
-  const confirmBoundary = async (barangay) => {
-    try {
-      const { data } = await api.post(`/superadmin/barangays/${barangay.id}/boundary/confirm`);
-      setNotice({ type: 'success', text: data.boundary_status === 'verified'
-        ? `Boundary reviewed and applied for ${barangay.name}.`
-        : `Outline applied for ${barangay.name} as an unverified reference. Upload an LGU-approved file to mark it reviewed.` });
-      await loadAll();
-      return true;
-    } catch (error) {
-      setNotice({ type: 'error', text: apiError(error, 'Could not confirm that boundary. Refresh the page and try again.') });
-      return false;
-    }
-  };
-
-  const discardBoundary = async (barangay) => {
-    try {
-      await api.delete(`/superadmin/barangays/${barangay.id}/boundary/pending`);
-      setNotice({ type: 'success', text: `Candidate boundary discarded for ${barangay.name}.` });
-      await loadAll();
-      return true;
-    } catch (error) {
-      setNotice({ type: 'error', text: apiError(error, 'Could not discard that candidate boundary. Refresh the page and try again.') });
-      return false;
-    }
-  };
-
   const changeRole = async (targetUser, role) => {
     if (role === targetUser.role && !(targetUser.roles ?? []).some((current) => current !== role)) return;
     try {
@@ -563,7 +540,6 @@ export default function SuperAdminWorkspace() {
               <PlatformOverview barangays={barangays} openConcerns={openConcerns} onNavigate={navigateTab} />
             ) : activeTab === 'barangays' ? (
               <BarangayManagementTab
-                onBoundarySaved={() => loadAll()}
                 key={barangayFilter}
                 initialFilter={barangayFilter}
                 onCreateAdmin={createAdmin}
@@ -573,8 +549,6 @@ export default function SuperAdminWorkspace() {
                 barangays={barangays}
                 users={visibleUsers}
                 onPromote={promoteToAdmin}
-                onConfirmBoundary={confirmBoundary}
-                onDiscardBoundary={discardBoundary}
               />
             ) : activeTab === 'users' ? (
               <UsersTab users={visibleUsers} onChangeRole={changeRole} onToggleActive={toggleActive} onResend={resendCredentials} onSendEmail={sendEmail} onChangeEmail={changeEmail} onRequestConfirmation={setConfirmDialog} />

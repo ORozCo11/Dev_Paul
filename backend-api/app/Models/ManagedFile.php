@@ -17,6 +17,7 @@ class ManagedFile extends Model
     {
         $references = array_filter([$this->reference(), $this->original_url]);
         if ($this->directory === 'vehicle-documents') return $user->canDo('document.view');
+        if ($this->directory === 'decommission-photos') return $user->canDo('vehicle.decommission_view');
         if ($this->directory === 'repair-attachments' && !$user->hasRole('Admin')) {
             if (!$user->hasAnyRole(['Custodian', 'Maintenance Personnel'])) return false;
             $lines = TicketSubIssue::with('ticket')->where(function ($query) use ($user) {
